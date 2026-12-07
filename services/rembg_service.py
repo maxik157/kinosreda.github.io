@@ -234,7 +234,9 @@ def beer_catalog_photo(image_key: str) -> FileResponse:
 
 def store_beer_cutout(raw):
     global _saved_photo_bytes
-    image_key = hashlib.sha256(raw).hexdigest()
+    digest = hashlib.sha256(f"cutout-v{background_cutout.CUTOUT_VERSION}:".encode("ascii"))
+    digest.update(raw)
+    image_key = digest.hexdigest()
     target = photo_path(image_key, BEER_PHOTO_DIR)
     result_path = f"/beer-photos/{image_key}.webp"
     if target.is_file():

@@ -70,11 +70,12 @@ node --test tests/beer-recognition.test.js
 The FastAPI service exposes `POST /remove-bg` for PNG cutouts. Photos with a
 uniform light background use an edge-connected colour mask. Other photos use
 a single-threaded ONNX Runtime session with the U2NetP model at 192 × 192.
+Both paths refine the mask using the source pixels along the contour.
 
 `GET /beer-catalog-photo/<sha256>.webp` resolves image URLs from the current
 catalogue by the SHA-256 of their UTF-8 URL. Nginx routes it through
 `services/beer-catalog.nginx.conf`. Transparent images are cached atomically
-under `/var/cache/kinosreda-rembg/beer-photos-v1` in production, with a 128 MiB
+under `/var/cache/kinosreda-rembg/beer-photos-v2` in production, with a 128 MiB
 limit. A fresh catalogue entry is processed on first use. The original photo
 remains available in the form if processing fails.
 

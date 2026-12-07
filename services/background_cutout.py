@@ -2,7 +2,10 @@
 import os
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+
+
+CUTOUT_VERSION = "2"
 
 
 def has_cutout(alpha):
@@ -47,7 +50,74 @@ def flat_background(image, *, catalog=False):
         return None
     if not catalog and (left == 0 or right == width or top == 0 or bottom == height):
         return None
-    return mask.resize(image.size, Image.Resampling.LANCZOS)
+    return mask, tuple(round(value) for value in background)
+
+
+def refine_studio_edges(image, mask, background):
+    """Use source pixels to locate the edge of the low-resolution flood mask."""
+    import numpy as np
+
+    scale = max(image.width / mask.width, image.height / mask.height)
+    soft = mask.resize(image.size, Image.Resampling.BILINEAR)
+    hard = soft.point(lambda value: 255 if value >= 128 else 0)
+    radius = max(2, min(5, round(scale)))
+    contour = np.asarray(hard.filter(ImageFilter.GaussianBlur(radius * 0.64)))
+    band_y, band_x = np.nonzero((contour > 2) & (contour < 253))
+    rgb = np.asarray(image)[..., :3]
+    bg = np.asarray(background, dtype=np.float32)
+    observed = rgb[band_y, band_x].astype(np.float32)
+    colour = np.max(np.abs(observed - bg), axis=1)
+    contrast = colour.copy()
+    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+        y = (band_y + dy * radius).clip(0, image.height - 1)
+        x = (band_x + dx * radius).clip(0, image.width - 1)
+        neighbour = np.max(np.abs(rgb[y, x] - bg), axis=1)
+        np.maximum(contrast, neighbour, out=contrast)
+    alpha = np.array(hard)
+    prior = np.asarray(soft)[band_y, band_x]
+    # In near-white areas, keep the flood mask so pale details stay opaque.
+    coverage = np.clip((colour - 7) / np.maximum(contrast * 0.82 - 7, 20), 0, 1)
+    reliability = np.clip((contrast - 30) / 34, 0, 1)
+    alpha[band_y, band_x] = np.rint(prior * (1 - reliability) + coverage * 255 * reliability).astype(np.uint8)
+    matte = Image.fromarray(alpha).filter(ImageFilter.GaussianBlur(0.65))
+
+    # Undo the white backdrop tint in partially covered pixels with a distinct edge.
+    opacity = np.asarray(matte)[band_y, band_x].astype(np.float32) / 255
+    edge = (opacity > 0.12) & (opacity < 0.96) & (reliability > 0.5)
+    opacity = opacity[edge, None]
+    foreground = (observed[edge] - bg * (1 - opacity)) / opacity
+    corrected = observed[edge] + (foreground - observed[edge]) * 0.72
+    result = np.array(image)
+    result[band_y[edge], band_x[edge], :3] = np.rint(corrected).clip(0, 255).astype(np.uint8)
+    result[..., 3] = np.asarray(matte)
+    return Image.fromarray(result)
+
+
+def refine_model_edges(image, mask):
+    """Align the model's soft contour with edges in the full-size image."""
+    import numpy as np
+
+    scale = max(image.width / mask.width, image.height / mask.height)
+    alpha = mask.resize(image.size, Image.Resampling.BICUBIC)
+    prior = np.asarray(alpha)
+    band = (prior > 20) & (prior < 235)
+    if not band.any():
+        return alpha
+    gray = ImageOps.grayscale(image)
+    inverse = ImageOps.invert(alpha)
+    blur = ImageFilter.GaussianBlur(max(2.0, min(6.0, scale * 1.35)))
+    foreground = np.asarray(ImageChops.multiply(gray, alpha).filter(blur))[band].astype(np.float32)
+    background = np.asarray(ImageChops.multiply(gray, inverse).filter(blur))[band].astype(np.float32)
+    weight = np.asarray(alpha.filter(blur))[band].astype(np.float32)
+    foreground *= 255 / np.maximum(weight, 1)
+    background *= 255 / np.maximum(255 - weight, 1)
+    difference = foreground - background
+    reliability = np.clip((np.abs(difference) - 18) / 45, 0, 0.85)
+    pixels = np.asarray(gray)[band].astype(np.float32)
+    projected = np.clip((pixels - background) * np.sign(difference) / np.maximum(np.abs(difference), 1), 0, 1)
+    refined = np.array(alpha)
+    refined[band] = np.rint(prior[band] * (1 - reliability) + projected * 255 * reliability).astype(np.uint8)
+    return Image.fromarray(refined).filter(ImageFilter.GaussianBlur(0.65))
 
 
 def load_model():
@@ -79,15 +149,18 @@ def model_mask(image, session):
     if high - low < 0.01:
         raise ValueError("empty_background_mask")
     mask = Image.fromarray(((prediction - low) * (255 / (high - low))).clip(0, 255).astype(np.uint8))
-    return mask.resize(image.size, Image.Resampling.LANCZOS)
+    return refine_model_edges(image, mask)
 
 
 def cutout(image, get_session, *, catalog=False):
     if has_cutout(image.getchannel("A")):
         return image
-    mask = flat_background(image, catalog=catalog)
-    if mask is None:
-        mask = model_mask(image, get_session())
+    studio = flat_background(image, catalog=catalog)
+    if studio is not None:
+        result = refine_studio_edges(image, *studio)
+        if has_cutout(result.getchannel("A")):
+            return result
+    mask = model_mask(image, get_session())
     if not has_cutout(mask):
         raise ValueError("empty_background_mask")
     result = image.copy()

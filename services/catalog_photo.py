@@ -10,9 +10,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from PIL import Image
 
+from services.background_cutout import CUTOUT_VERSION
+
 
 DATA_PATH = Path(os.getenv("BEER_CATALOG_PATH", Path(__file__).resolve().parents[1] / "data/beer-catalog.json"))
-CACHE_DIR = Path(os.getenv("BEER_PHOTO_CACHE_DIR", Path.home() / ".cache/kinosreda/beer-photos-v1"))
+CACHE_DIR = Path(os.getenv("BEER_PHOTO_CACHE_DIR", Path.home() / f".cache/kinosreda/beer-photos-v{CUTOUT_VERSION}"))
 MAX_CACHE_BYTES = 128 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 6 * 1024 * 1024
 PHOTO_HOSTS = {"densvoboden.ru", "pintas.ru", "alco.moscow", "www.alco.moscow",

@@ -4,9 +4,9 @@ import json
 from io import BytesIO
 
 from fastapi.testclient import TestClient
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
-from services import catalog_photo, rembg_service
+from services import background_cutout, catalog_photo, rembg_service
 
 
 def studio_photo():
@@ -30,6 +30,27 @@ def test_light_background_keeps_white_label(monkeypatch):
     image = Image.open(BytesIO(base64.b64decode(response.json()["result_base64"])))
     assert image.getpixel((1, 1))[3] == 0
     assert image.getpixel((60, 60))[3] == 255
+
+
+def test_studio_cutout_recovers_diagonal_edges_at_source_resolution():
+    size = 1024
+    supersampled = Image.new("L", (size * 4, size * 4), 0)
+    vertices = [(0.20, 0.82), (0.41, 0.22), (0.60, 0.13), (0.72, 0.76)]
+    ImageDraw.Draw(supersampled).polygon(
+        [(round(x * size * 4), round(y * size * 4)) for x, y in vertices], fill=255
+    )
+    reference = supersampled.resize((size, size), Image.Resampling.LANCZOS)
+    object_colour = Image.new("RGBA", reference.size, "#182c24")
+    backdrop = Image.new("RGBA", reference.size, "white")
+    photo = Image.composite(object_colour, backdrop, reference)
+
+    def unexpected_model():
+        raise AssertionError("Uniform studio shot should not load a model")
+
+    alpha = background_cutout.cutout(photo, unexpected_model).getchannel("A")
+    error = ImageChops.difference(alpha, reference).histogram()
+    assert sum(value * count for value, count in enumerate(error)) < 300_000
+    assert alpha.getpixel((size // 2, size // 2)) == 255
 
 
 def test_catalogue_cutout_is_cached_by_published_image_url(tmp_path, monkeypatch):
@@ -60,6 +81,10 @@ def test_upload_removes_background_and_returns_a_persistent_photo(tmp_path, monk
     client = TestClient(rembg_service.app)
     headers = {"Content-Type": "application/octet-stream"}
     source = studio_photo()
+    legacy_key = hashlib.sha256(source).hexdigest()
+    legacy = rembg_service.BEER_PHOTO_DIR / f"{legacy_key}.webp"
+    legacy.parent.mkdir()
+    Image.new("RGB", (1, 1), "white").save(legacy, "WEBP")
     first = client.post("/beer-photo-cutout", content=source, headers=headers)
     assert first.status_code == 200
     path = first.json()["path"]
@@ -67,6 +92,8 @@ def test_upload_removes_background_and_returns_a_persistent_photo(tmp_path, monk
     assert photo.status_code == 200
     assert photo.headers["Content-Type"] == "image/webp"
     assert Image.open(BytesIO(photo.content)).getchannel("A").getextrema() == (0, 255)
+    assert path != f"/beer-photos/{legacy.name}"
+    assert client.get(f"/beer-photos/{legacy.name}").content == legacy.read_bytes()
     assert client.post("/beer-photo-cutout", content=source, headers=headers).json()["path"] == path
     assert client.post("/beer-photo-cutout", content=b"x" * (256 * 1024 + 1), headers=headers).status_code == 413
     assert client.post("/beer-photo-cutout", content=source).status_code == 415
