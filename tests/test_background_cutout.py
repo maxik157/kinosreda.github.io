@@ -52,3 +52,21 @@ def test_catalogue_cutout_is_cached_by_published_image_url(tmp_path, monkeypatch
     assert client.get(path).content == first.content
     assert calls == [url]
     assert client.get("/beer-catalog-photo/" + "0" * 64 + ".webp").status_code == 404
+
+
+def test_upload_removes_background_and_returns_a_persistent_photo(tmp_path, monkeypatch):
+    monkeypatch.setattr(rembg_service, "BEER_PHOTO_DIR", tmp_path / "saved")
+    monkeypatch.setattr(rembg_service, "_saved_photo_bytes", None)
+    client = TestClient(rembg_service.app)
+    headers = {"Content-Type": "application/octet-stream"}
+    source = studio_photo()
+    first = client.post("/beer-photo-cutout", content=source, headers=headers)
+    assert first.status_code == 200
+    path = first.json()["path"]
+    photo = client.get(path)
+    assert photo.status_code == 200
+    assert photo.headers["Content-Type"] == "image/webp"
+    assert Image.open(BytesIO(photo.content)).getchannel("A").getextrema() == (0, 255)
+    assert client.post("/beer-photo-cutout", content=source, headers=headers).json()["path"] == path
+    assert client.post("/beer-photo-cutout", content=b"x" * (256 * 1024 + 1), headers=headers).status_code == 413
+    assert client.post("/beer-photo-cutout", content=source).status_code == 415

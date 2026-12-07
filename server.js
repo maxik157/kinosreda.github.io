@@ -1903,7 +1903,15 @@ async function handleFetchImagePost(req, res, corsHeaders) {
   }
   try {
     const { source } = await fetchAndDecodeImage(targetUrl);
-    const png = await sharp(source, { limitInputPixels: 20_000_000 }).png().toBuffer();
+    const image = sharp(source, { limitInputPixels: 20_000_000 });
+    if (payload.format === 'beer-photo') {
+      const compact = await image.rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 82, effort: 0 }).toBuffer();
+      res.writeHead(200, { ...corsHeaders, 'Content-Type': 'image/webp', 'Content-Length': compact.length });
+      res.end(compact);
+      return;
+    }
+    const png = await image.png().toBuffer();
     writeJsonResponse(res, 200, corsHeaders, { result_base64: png.toString('base64') });
   } catch (error) {
     let host = 'unknown';

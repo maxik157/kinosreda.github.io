@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import tempfile
+from time import monotonic
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -56,10 +57,15 @@ def fetch_photo(url):
     url = urlunsplit(parts._replace(path=quote(parts.path, safe="/%:@!$&'()*+,;=-._~"),
                                    query=quote(parts.query, safe="=&?%:@!$'()*+,;/-._~"), fragment=""))
     request = Request(url, headers={"Accept": "image/*", "User-Agent": "KinosredaCatalogue/1.0"})
-    with build_opener(CatalogueRedirects()).open(request, timeout=4) as response:
-        image = response.read(MAX_DOWNLOAD_BYTES + 1)
-    if len(image) > MAX_DOWNLOAD_BYTES:
-        raise ValueError("catalog_photo_too_large")
+    end = monotonic() + 5
+    image = bytearray()
+    with build_opener(CatalogueRedirects()).open(request, timeout=2.5) as response:
+        while chunk := response.read1(64 * 1024):
+            image.extend(chunk)
+            if len(image) > MAX_DOWNLOAD_BYTES:
+                raise ValueError("catalog_photo_too_large")
+            if monotonic() >= end:
+                raise TimeoutError("catalog_photo_download_timeout")
     return image
 
 
@@ -67,8 +73,7 @@ def cache_path(image_key):
     return CACHE_DIR / f"{image_key}.webp"
 
 
-def save_cutout(target, image):
-    global _cache_size
+def shelf_photo(image):
     box = image.getchannel("A").point(lambda value: 255 if value >= 24 else 0).getbbox()
     if not box:
         raise ValueError("empty_foreground")
@@ -79,6 +84,12 @@ def save_cutout(target, image):
     product.thumbnail((max(1, round(width * .92)), height), Image.Resampling.LANCZOS)
     canvas = Image.new("RGBA", (width, height))
     canvas.paste(product, ((width - product.width) // 2, height - product.height))
+    return canvas
+
+
+def save_cutout(target, image):
+    global _cache_size
+    canvas = shelf_photo(image)
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     if _cache_size is None:

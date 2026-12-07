@@ -4628,6 +4628,7 @@
     <script src="beer-facts.js"></script>
     <script src="beer-style-detect.js"></script>
     <script src="beer-data-autofill.js"></script>
+    <script src="beer-image-process.js?v=20261208b"></script>
     <script>
         // Create particles
         function createParticles() {
@@ -5367,11 +5368,7 @@
         const VICE_CITY_ICON_HTML = '<img src="assets/vice-city-icon.png" alt="" width="18" height="18" style="display:block;width:18px;height:18px;object-fit:contain;" />';
         const SIDEBAR_REALTIME_BASE = 'https://realtime.xn--80ahcljthqi.xn--p1ai';
         const BEER_IMAGE_SEARCH_ENDPOINT = `${SIDEBAR_REALTIME_BASE}/beer-image-search`;
-        const BEER_IMAGE_FETCH_ENDPOINT = `${SIDEBAR_REALTIME_BASE}/fetch-image`;
-        const BEER_IMAGE_REMOVE_BG_ENDPOINT = `${SIDEBAR_REALTIME_BASE}/remove-bg`;
-        const BEER_IMAGE_REMOVE_BG_FALLBACK_ENDPOINT = 'https://max157-kinosreda.hf.space/remove-bg';
-        const BEER_IMAGE_UPLOAD_ENDPOINT = `${SIDEBAR_REALTIME_BASE}/upload-image`;
-        const BEER_IMAGE_OUTPUT_SCALE = 3;
+
         const VIDEO_SERVICE_VERSION = '20260221-10';
         const MUSIC_SERVICE_VERSION = '20260221-5';
         const VICE_CITY_SERVICE_VERSION = '20260406-2';
@@ -11808,47 +11805,41 @@
         function closeBeerPhotoPicker() { const picker = document.getElementById('beerPhotoPicker'); picker.classList.add('hidden'); picker.classList.remove('flex'); }
         function chooseBeerPhotoFile() { const i=document.getElementById('beerPhotoFileInput'); i.removeAttribute('capture'); i.click(); }
         function takeBeerPhoto() { const i=document.getElementById('beerPhotoFileInput'); i.setAttribute('capture','environment'); i.click(); }
-        async function imageBlobToDataUrl(blob) { return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(blob);}); }
-        async function loadBeerPhoto(dataUrl) { return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = reject; image.src = dataUrl; }); }
-        function beerPhotoDataUrlToBlob(dataUrl) { const [header, base64] = String(dataUrl).split(','); if (!base64) return null; const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0)); return new Blob([bytes], { type: (header.match(/data:(.*?);base64/i) || [])[1] || 'image/png' }); }
-        async function cropBeerPhotoTransparentEdges(dataUrl) {
-            const image = await loadBeerPhoto(dataUrl); const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth || image.width; canvas.height = image.naturalHeight || image.height;
-            const context = canvas.getContext('2d'); if (!context) return dataUrl; context.drawImage(image, 0, 0);
-            const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height); let minX = width, minY = height, maxX = -1, maxY = -1;
-            for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (data[(y * width + x) * 4 + 3] > 8) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
-            if (maxX < 0 || maxY < 0) return dataUrl;
-            const cropped = document.createElement('canvas'); cropped.width = maxX - minX + 1; cropped.height = maxY - minY + 1; const croppedContext = cropped.getContext('2d'); if (!croppedContext) return dataUrl;
-            croppedContext.drawImage(canvas, minX, minY, cropped.width, cropped.height, 0, 0, cropped.width, cropped.height); return cropped.toDataURL('image/png');
-        }
-        async function normalizeBeerPhotoToBox(dataUrl, boxWidth = 90, boxHeight = 170, scale = BEER_IMAGE_OUTPUT_SCALE) {
-            const cropped = await cropBeerPhotoTransparentEdges(dataUrl); const image = await loadBeerPhoto(cropped); const sourceWidth = image.naturalWidth || image.width; const sourceHeight = image.naturalHeight || image.height;
-            if (!sourceWidth || !sourceHeight) return beerPhotoDataUrlToBlob(cropped);
-            const canvas = document.createElement('canvas'); canvas.width = Math.round(boxWidth * scale); canvas.height = Math.round(boxHeight * scale); const context = canvas.getContext('2d'); if (!context) return beerPhotoDataUrlToBlob(cropped);
-            const sideMargin = .04, topMargin = 0, innerWidth = canvas.width * (1 - sideMargin * 2), innerHeight = canvas.height * (1 - topMargin), fitScale = Math.min(innerWidth / sourceWidth, innerHeight / sourceHeight), drawWidth = sourceWidth * fitScale, drawHeight = sourceHeight * fitScale; context.clearRect(0, 0, canvas.width, canvas.height); context.imageSmoothingEnabled = true; context.imageSmoothingQuality = 'high'; context.drawImage(image, 0, 0, sourceWidth, sourceHeight, (canvas.width - drawWidth) / 2, canvas.height - drawHeight, drawWidth, drawHeight);
-            return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob || beerPhotoDataUrlToBlob(cropped)), 'image/png', 0.95));
-        }
-        async function removeBeerPhotoBackground(dataUrl) {
-            const image_base64 = String(dataUrl).split(',')[1];
-            for (const endpoint of [BEER_IMAGE_REMOVE_BG_ENDPOINT, BEER_IMAGE_REMOVE_BG_FALLBACK_ENDPOINT]) {
-                try { const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_base64 }) }); const payload = await response.json(); const result = payload?.result_base64 || payload?.image_base64 || payload?.data; if (!response.ok || !result) throw new Error('remove_bg_failed'); return `data:image/png;base64,${result}`; } catch (_) {}
-            }
-            throw new Error('remove_bg_failed');
-        }
-        async function uploadBeerPhoto(imageBlob) {
-            if (!imageBlob) throw new Error('image_invalid'); const formData = new FormData(); formData.append('image', imageBlob, 'beer.png'); const response = await fetch(BEER_IMAGE_UPLOAD_ENDPOINT, { method: 'POST', body: formData }); const rawText = await response.text(); let payload = null; try { payload = JSON.parse(rawText); } catch (_) {} const url = payload?.url || payload?.data?.[0]?.link || payload?.data?.[0]?.short_link || payload?.data?.[0]?.url || payload?.data?.[0]?.image_url || payload?.data?.url || payload?.data?.link || payload?.data?.image?.url || payload?.result?.url || payload?.result?.link || payload?.image?.url || payload?.direct_url || payload?.image_url || rawText.match(/https?:\/\/[^\s"']+/)?.[0]; if (!response.ok || !url) throw new Error('upload_failed'); return url;
-        }
-        async function processBeerPhotoDataUrl(dataUrl) {
+        async function processBeerPhoto(source) {
             setBeerPhotoBusy(true, 'Удаляем фон…');
-            try { const removed = await removeBeerPhotoBackground(dataUrl); setBeerPhotoBusy(true, 'Подготавливаем…'); const processed = await normalizeBeerPhotoToBox(removed, 90, 170, BEER_IMAGE_OUTPUT_SCALE); setBeerPhotoBusy(true, 'Сохраняем…'); beerPendingImageUrl = await uploadBeerPhoto(processed); renderBeerPhotoPreview(beerPendingImageUrl); closeBeerPhotoPicker(); clearBeerPhotoCandidates(); setBeerPhotoStatus('✓ Фото добавлено', true); }
-            catch (_) { setBeerPhotoStatus('Не удалось обработать фото. Попробуйте другое.'); }
-            finally { setBeerPhotoBusy(false); }
+            try {
+                beerPendingImageUrl = await BeerImageProcess.saveCutout(source);
+                renderBeerPhotoPreview(beerPendingImageUrl);
+                closeBeerPhotoPicker();
+                clearBeerPhotoCandidates();
+                setBeerPhotoStatus('✓ Фото добавлено', true);
+            } catch (error) {
+                setBeerPhotoStatus(error.name === 'TimeoutError'
+                    ? 'Фото не успело загрузиться. Попробуйте ещё раз.'
+                    : 'Не удалось обработать фото. Попробуйте другое.');
+            } finally {
+                setBeerPhotoBusy(false);
+            }
         }
         async function searchBeerImageCandidates() {
             const id=beerPhotoMode==='edit'?'editBeerNameInput':'beerNameInput'; const query=document.getElementById(id).value.trim(); if(!query){setBeerPhotoStatus('Сначала укажите название');return;}
             setBeerPhotoBusy(true, 'Ищем…'); try { const response = await fetch(BEER_IMAGE_SEARCH_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query})}); const out = await response.json(); if (!response.ok || !Array.isArray(out.images) || !out.images.length) throw new Error('search_failed'); const grid=document.getElementById('beerPhotoGrid'); grid.innerHTML=''; out.images.forEach(candidate=>{const b=document.createElement('button');b.type='button';b.className='aspect-square overflow-hidden rounded-lg border border-amber-500/30';b.innerHTML=`<img class="w-full h-full object-cover" src="${candidate.thumbnailUrl||candidate.imageUrl}" alt="">`;b.onclick=()=>selectBeerImageCandidate(candidate);grid.appendChild(b);}); setBeerPhotoStatus('Выберите фото'); } catch (_) { setBeerPhotoStatus('Поиск не сработал. Выберите файл или камеру.'); } finally { setBeerPhotoBusy(false); }
         }
-        async function selectBeerImageCandidate(candidate) { setBeerPhotoBusy(true, 'Загружаем…'); try { const response = await fetch(BEER_IMAGE_FETCH_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:candidate.imageUrl})}); const payload = await response.json(); const base64 = payload?.result_base64 || payload?.image_base64; if (!response.ok || !base64) throw new Error('fetch_failed'); await processBeerPhotoDataUrl(`data:image/png;base64,${base64}`); } catch (_) { setBeerPhotoStatus('Не удалось загрузить фото. Выберите другое.'); setBeerPhotoBusy(false); } }
-        document.addEventListener('change', async e=>{if(e.target?.id!=='beerPhotoFileInput')return;const file=e.target.files?.[0];e.target.value='';if(!file)return;await processBeerPhotoDataUrl(await imageBlobToDataUrl(file));});
+        async function selectBeerImageCandidate(candidate) {
+            setBeerPhotoBusy(true, 'Загружаем…');
+            try {
+                await processBeerPhoto(await BeerImageProcess.sourcePhoto(candidate.imageUrl));
+            } catch (_) {
+                setBeerPhotoStatus('Не удалось загрузить фото. Выберите другое.');
+                setBeerPhotoBusy(false);
+            }
+        }
+        document.addEventListener('change', async event => {
+            if (event.target?.id !== 'beerPhotoFileInput') return;
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) await processBeerPhoto(file);
+        });
 
         function prepareBeerForm(mode) {
             const modal = document.getElementById(mode === 'add' ? 'addBeerModal' : 'editBeerModal');
