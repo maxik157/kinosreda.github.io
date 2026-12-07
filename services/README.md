@@ -78,6 +78,15 @@ under `/var/cache/kinosreda-rembg/beer-photos-v1` in production, with a 128 MiB
 limit. A fresh catalogue entry is processed on first use. The original photo
 remains available in the form if processing fails.
 
+The beer forms resize uploads to 1024 px and send binary WebP to
+`POST /beer-photo-cutout`. This route removes the background and stores the
+result under `/var/lib/kinosreda-rembg/beer-photos`. The response gives a
+persistent `/beer-photos/<sha256>.webp` path. Saved uploads have a separate
+192 MiB storage limit and no automatic eviction. Web image candidates use the
+compact WebP response from `POST /fetch-image` before processing. Catalogue
+downloads have their own concurrency limit and do not occupy the processing
+slot while the source is loading.
+
 Production loads the model from `/var/lib/kinosreda-rembg/u2netp-192.onnx`.
 Build it with `scripts/realtime/prepare_rembg_model.py` and the `onnx` build
 dependency from the upstream

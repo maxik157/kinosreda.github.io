@@ -137,6 +137,61 @@
       signal?.removeEventListener('abort', abort);
     }
   }
+  async function prepareUpload(source) {
+    const input = source instanceof Blob ? URL.createObjectURL(source) : source;
+    try {
+      const image = await load(input);
+      const scale = Math.min(1, 1024 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      let compact = await blob(canvas, 'image/webp', 0.83);
+      if (compact.size > 220 * 1024) compact = await blob(canvas, 'image/webp', 0.65);
+      if (compact.size > 220 * 1024) {
+        const small = document.createElement('canvas');
+        small.width = Math.max(1, Math.round(canvas.width * 0.65));
+        small.height = Math.max(1, Math.round(canvas.height * 0.65));
+        small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
+        compact = await blob(small, 'image/webp', 0.62);
+      }
+      if (compact.size > 256 * 1024) throw new Error('image_too_large');
+      return compact;
+    } finally {
+      if (source instanceof Blob) URL.revokeObjectURL(input);
+    }
+  }
+
+  async function saveCutout(source, { base = apiBase({ production: true }), signal } = {}) {
+    const photo = await prepareUpload(source);
+    const timeout = AbortSignal.timeout(14000);
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetch(base + '/beer-photo-cutout', {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
+        body: photo, signal: requestSignal
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && /^\/beer-photos\/[a-f0-9]{64}\.webp$/.test(result.path)) {
+        return new URL(result.path, base).href;
+      }
+      if (response.status !== 503 || attempt) throw new Error(result.detail || 'background_removal_failed');
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    }
+  }
+
+  async function sourcePhoto(url, { base = apiBase({ production: true }), signal } = {}) {
+    const timeout = AbortSignal.timeout(10000);
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const response = await fetch(base + '/fetch-image', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, format: 'beer-photo' }), signal: requestSignal
+    });
+    if (!response.ok) throw new Error('image_fetch_failed');
+    return response.blob();
+  }
+
   function bindCatalogPhoto({ base, getImage, preview, status, isBusy, signal }) {
     let displayed = '';
     let processing = null;
@@ -194,5 +249,5 @@
     signal?.addEventListener('abort', cancel, { once: true });
     return { useImage, clearImage, cancel, get pending() { return processing !== null; } };
   }
-  window.BeerImageProcess = { apiBase, fetchImage, prepare, remove, normalize, hasTransparency, bindCatalogPhoto };
+  window.BeerImageProcess = { apiBase, fetchImage, prepare, remove, normalize, hasTransparency, bindCatalogPhoto, sourcePhoto, saveCutout };
 })();

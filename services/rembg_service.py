@@ -1,20 +1,24 @@
 """HTTP service for removing image backgrounds."""
 
+import asyncio
 import base64
 import binascii
 import hashlib
 import logging
 import os
 import threading
+import tempfile
 from collections import OrderedDict
 from io import BytesIO
 from pathlib import Path
 import re
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 from pydantic import BaseModel
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -56,6 +60,13 @@ class RemoveBackgroundRequest(BaseModel):
 _session: Any | None = None
 _session_lock = threading.Lock()
 _inference_semaphore = threading.BoundedSemaphore(1)
+_catalog_downloads = threading.BoundedSemaphore(2)
+_catalog_in_progress = set()
+_catalog_lock = threading.Lock()
+BEER_UPLOAD_BYTES = 256 * 1024
+BEER_PHOTO_STORAGE_BYTES = 192 * 1024 * 1024
+BEER_PHOTO_DIR = Path(os.getenv("BEER_PHOTO_DIR", Path.home() / ".local/share/kinosreda/beer-photos"))
+_saved_photo_bytes = None
 _result_cache: OrderedDict[str, str] = OrderedDict()
 _result_cache_lock = threading.Lock()
 REMBG_RESULT_CACHE_SIZE = max(1, int(os.environ.get("REMBG_RESULT_CACHE_SIZE", "24")))
@@ -174,27 +185,114 @@ def remove_bg(payload: RemoveBackgroundRequest) -> dict[str, str]:
         _inference_semaphore.release()
 
 
-@app.get("/beer-catalog-photo/{image_key}.webp")
-def beer_catalog_photo(image_key: str) -> FileResponse:
-    if not re.fullmatch(r"[a-f0-9]{64}", image_key):
-        raise HTTPException(status_code=404, detail="catalog_photo_not_found")
-    target = catalog_photo.cache_path(image_key)
-    if not target.is_file():
-        acquire_processing_slot()
-        try:
-            if not target.is_file():
-                url = catalog_photo.find_url(image_key)
-                if url is None:
-                    raise HTTPException(status_code=404, detail="catalog_photo_not_found")
-                image = load_image(catalog_photo.fetch_photo(url))
-                result = background_cutout.cutout(image, get_session, catalog=True)
-                catalog_photo.save_cutout(target, result)
-        except HTTPException:
-            raise
-        except (ValueError, OSError) as exc:
-            logger.warning("Catalogue photo %s failed: %s", image_key, exc)
-            raise HTTPException(status_code=422, detail="catalog_photo_unavailable") from exc
-        finally:
-            _inference_semaphore.release()
+def photo_response(target):
     return FileResponse(target, media_type="image/webp",
                         headers={"Cache-Control": "public, max-age=604800, immutable"})
+
+
+def photo_path(image_key, directory):
+    if not re.fullmatch(r"[a-f0-9]{64}", image_key):
+        raise HTTPException(status_code=404, detail="photo_not_found")
+    return directory / f"{image_key}.webp"
+
+
+def photo_busy():
+    return HTTPException(status_code=503, detail="background_removal_busy", headers={"Retry-After": "1"})
+
+
+@app.get("/beer-catalog-photo/{image_key}.webp")
+def beer_catalog_photo(image_key: str) -> FileResponse:
+    target = photo_path(image_key, catalog_photo.CACHE_DIR)
+    if target.is_file():
+        return photo_response(target)
+
+    with _catalog_lock:
+        if image_key in _catalog_in_progress or not _catalog_downloads.acquire(blocking=False):
+            raise photo_busy()
+        _catalog_in_progress.add(image_key)
+    try:
+        url = catalog_photo.find_url(image_key)
+        if url is None:
+            raise HTTPException(status_code=404, detail="catalog_photo_not_found")
+        source_image = catalog_photo.fetch_photo(url)
+        acquire_processing_slot()
+        try:
+            image = load_image(source_image)
+            result = background_cutout.cutout(image, get_session, catalog=True)
+            catalog_photo.save_cutout(target, result)
+        finally:
+            _inference_semaphore.release()
+    except (ValueError, OSError) as exc:
+        logger.warning("Catalogue photo %s failed: %s", image_key, exc)
+        raise HTTPException(status_code=422, detail="catalog_photo_unavailable") from exc
+    finally:
+        with _catalog_lock:
+            _catalog_in_progress.discard(image_key)
+            _catalog_downloads.release()
+    return photo_response(target)
+
+
+def store_beer_cutout(raw):
+    global _saved_photo_bytes
+    image_key = hashlib.sha256(raw).hexdigest()
+    target = photo_path(image_key, BEER_PHOTO_DIR)
+    result_path = f"/beer-photos/{image_key}.webp"
+    if target.is_file():
+        return {"path": result_path}
+
+    acquire_processing_slot()
+    try:
+        if target.is_file():
+            return {"path": result_path}
+        image = load_image(raw)
+        result = catalog_photo.shelf_photo(remove_background(image))
+        output = BytesIO()
+        result.save(output, format="WEBP", quality=91, method=0)
+        BEER_PHOTO_DIR.mkdir(parents=True, exist_ok=True)
+        if _saved_photo_bytes is None:
+            _saved_photo_bytes = sum(path.stat().st_size for path in BEER_PHOTO_DIR.glob("*.webp"))
+        size = output.tell()
+        if _saved_photo_bytes + size > BEER_PHOTO_STORAGE_BYTES:
+            raise HTTPException(status_code=507, detail="beer_photo_storage_full")
+        with tempfile.NamedTemporaryFile(dir=BEER_PHOTO_DIR, delete=False) as file:
+            temporary = Path(file.name)
+            try:
+                file.write(output.getbuffer())
+                file.close()
+                temporary.replace(target)
+            finally:
+                temporary.unlink(missing_ok=True)
+        _saved_photo_bytes += size
+        return {"path": result_path}
+    except ImageTooLargeError as exc:
+        raise HTTPException(status_code=413, detail="image_too_large") from exc
+    except (ValueError, UnidentifiedImageError) as exc:
+        raise HTTPException(status_code=422, detail="foreground_not_detected") from exc
+    finally:
+        _inference_semaphore.release()
+
+
+@app.post("/beer-photo-cutout")
+async def beer_photo_cutout(request: Request) -> dict[str, str]:
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(status_code=415, detail="invalid_image_type")
+    raw = bytearray()
+    try:
+        async with asyncio.timeout(8):
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > BEER_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="image_too_large")
+                raw.extend(chunk)
+    except (TimeoutError, ClientDisconnect) as exc:
+        raise HTTPException(status_code=408, detail="photo_upload_timeout") from exc
+    if not raw:
+        raise HTTPException(status_code=400, detail="invalid_image")
+    return await run_in_threadpool(store_beer_cutout, raw)
+
+
+@app.get("/beer-photos/{image_key}.webp")
+def beer_photo(image_key: str) -> FileResponse:
+    target = photo_path(image_key, BEER_PHOTO_DIR)
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="photo_not_found")
+    return photo_response(target)
