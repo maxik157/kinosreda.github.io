@@ -73,7 +73,7 @@
     if (await hasTransparency(url)) return url;
     if (resultCache.has(url)) return resultCache.get(url);
     const endpoints = [`${base}/remove-bg`];
-    const body = JSON.stringify({ image_base64: url.split(',')[1] });
+    const body = JSON.stringify({ image_base64: url.split(',')[1], output_format: 'webp' });
     let lastError;
     for (const endpoint of endpoints) {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -137,5 +137,62 @@
       signal?.removeEventListener('abort', abort);
     }
   }
-  window.BeerImageProcess = { apiBase, fetchImage, prepare, remove, normalize, hasTransparency };
+  function bindCatalogPhoto({ base, getImage, preview, status, isBusy, signal }) {
+    let displayed = '';
+    let processing = null;
+
+    function cancel() {
+      if (!processing) return;
+      processing.abort();
+      processing = null;
+      status('');
+    }
+
+    async function useImage(source) {
+      if (isBusy() || (getImage() && getImage() !== displayed)) return;
+      cancel();
+      displayed = source || '';
+      preview(displayed);
+      if (!source) return;
+
+      const controller = new AbortController();
+      processing = controller;
+      status('Удаляем фон фото из каталога…');
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+        const key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        const url = base + '/beer-catalog-photo/' + key + '.webp';
+        let response;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]) });
+          if (response.ok) {
+            await response.blob();
+            break;
+          }
+          await response.body?.cancel();
+          if (response.status !== 503 || attempt) throw new Error('catalog_photo_unavailable');
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        if (!controller.signal.aborted) {
+          displayed = url;
+          preview(url);
+          status('');
+        }
+      } catch (_) {
+        if (!controller.signal.aborted) status('Не удалось удалить фон. Оставлено фото из каталога.');
+      } finally {
+        if (processing === controller) processing = null;
+      }
+    }
+
+    function clearImage() {
+      cancel();
+      if (displayed && getImage() === displayed) preview('');
+      displayed = '';
+    }
+
+    signal?.addEventListener('abort', cancel, { once: true });
+    return { useImage, clearImage, cancel, get pending() { return processing !== null; } };
+  }
+  window.BeerImageProcess = { apiBase, fetchImage, prepare, remove, normalize, hasTransparency, bindCatalogPhoto };
 })();
