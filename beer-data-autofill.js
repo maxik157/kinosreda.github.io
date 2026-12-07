@@ -2,8 +2,8 @@
   const cache = new Map();
   const pending = new Map();
   const normalize = (value) => String(value || '').trim().replace(/\s+/g, ' ');
-  const apiBase = () => String(window.BEER_DATA_API_BASE ||
-    (['localhost', '127.0.0.1'].includes(location.hostname)
+  const apiBase = (production) => String(window.BEER_DATA_API_BASE ||
+    (!production && ['localhost', '127.0.0.1'].includes(location.hostname)
       ? location.origin
       : 'https://realtime.xn--80ahcljthqi.xn--p1ai')).replace(/\/$/, '');
 
@@ -57,12 +57,13 @@
     return node;
   }
 
-  function fetchData(query, signal) {
-    const key = normalize(query).toLocaleLowerCase('ru');
+  function fetchData(query, signal, production = false) {
+    const base = apiBase(production);
+    const key = `${base}:${normalize(query).toLocaleLowerCase('ru')}`;
     const cached = cache.get(key);
     if (cached && Date.now() - cached.at < (cached.data.found >= 6 ? 30 * 60_000 : 60_000)) return Promise.resolve(cached.data);
     if (pending.has(key)) return pending.get(key);
-    const url = `${apiBase()}/beer-data-search?q=${encodeURIComponent(query)}`;
+    const url = `${base}/beer-data-search?q=${encodeURIComponent(query)}`;
     const promise = fetch(url, { signal, cache: 'no-store', headers: { Accept: 'application/json' } })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => { if (data?.ok) cache.set(key, { data, at: Date.now() }); return data; })
@@ -86,7 +87,8 @@
       }
     }
     const statusNode = fields.status || ensureStatus(name);
-    const controls = ['type', 'style', 'filtered', 'country', 'alcohol', 'calories']
+    const catalogFields = ['type', 'style', 'filtered', 'country', 'alcohol', 'volume'];
+    const controls = [...catalogFields, 'calories']
       .map((key) => [key, fields[key]])
       .filter(([, control]) => control);
     const initialValues = new Map(controls.map(([key, control]) => [key, String(control.value || '')]));
@@ -103,12 +105,19 @@
       statusNode.textContent = message || '';
       statusNode.className = `beer-autofill-status${state ? ` is-${state}` : ''}`;
     };
-    const setValue = (key, value) => {
+    const setValue = (key, value, fromCatalog = false) => {
       const control = fields[key];
       if (!control || value == null || value === '') return false;
       const next = String(value);
       if (control.tagName === 'SELECT') {
-        const option = [...control.options].find((item) => item.value === next || item.textContent.trim() === next || item.textContent.trim().endsWith(` ${next}`) || item.textContent.trim().includes(next));
+        const options = [...control.options];
+        let option = options.find((item) => item.value === next || item.text.trim() === next
+          || item.text.trim().endsWith(` ${next}`) || (!fromCatalog && item.text.includes(next)));
+        if (!option && fromCatalog) {
+          const label = key === 'volume' ? `${next.replace('.', ',')} л` : next;
+          option = new Option(label, next);
+          control.add(option);
+        }
         if (!option) return false;
         if (control.value === option.value) { automatic.set(key, control.value); return true; }
         control.value = option.value;
@@ -219,8 +228,8 @@
         for (const key of ['type', 'style']) if (!dirty.has(key)) clearValue(key);
       }
       calculateCalories();
-      fetchData(query).then((data) => {
-        if (current !== sequence) return;
+      fetchData(query, undefined, Boolean(fields.catalog)).then((data) => {
+        if (current !== sequence || fields.signal?.aborted) return;
         if (!data?.ok) { setStatus('Поиск временно недоступен', 'muted'); return; }
         apply(data);
       }).catch((error) => {
@@ -229,10 +238,16 @@
       });
     };
 
-    name.addEventListener('input', () => {
+    const changeName = () => {
       nameChanged = true;
       ++sequence;
       lastLookupQuery = '';
+      if (fields.catalog) {
+        fields.catalog.clearImage();
+        setStatus('');
+        resetAutomaticValues();
+        calculateCalories();
+      }
       if (!dirty.has('filtered')) clearValue('filtered');
       if (!dirty.has('country')) clearValue('country');
       if (!window.BeerStyleDetect?.detect(name.value, fields.style)) {
@@ -240,11 +255,44 @@
       }
       applyNamedFiltration();
       clearTimeout(timer);
-      timer = setTimeout(lookup, 420);
-    });
-    name.addEventListener('blur', () => {
-      if (normalize(name.value).length >= 3) { clearTimeout(timer); lookup(); }
-    });
+    };
+    if (fields.catalog) {
+      window.BeerCatalog.bind(name, {
+        change: changeName,
+        noMatch() {
+          clearTimeout(timer);
+          timer = setTimeout(lookup, 420);
+        },
+        choose(beer) {
+          clearTimeout(timer);
+          ++sequence;
+          lastLookupQuery = normalize(beer.name);
+          for (const key of catalogFields) {
+            dirty.delete(key);
+            if (beer[key] == null) {
+              // An explicitly selected card can omit attributes.
+              if (fields[key]?.tagName === 'SELECT') prepareUnknownSelect(fields[key]);
+              clearValue(key);
+            } else {
+              setValue(key, beer[key], true);
+            }
+          }
+          calculateCalories();
+          fields.catalog.useImage(beer.imageUrl);
+          setStatus('Данные из каталога «День Свободен»', 'ok');
+        },
+        signal: fields.signal
+      });
+      fields.signal?.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    } else {
+      name.addEventListener('input', () => {
+        changeName();
+        timer = setTimeout(lookup, 420);
+      });
+      name.addEventListener('blur', () => {
+        if (normalize(name.value).length >= 3) { clearTimeout(timer); lookup(); }
+      });
+    }
     const controller = { reset({ lookupInitial = true } = {}) {
       clearTimeout(timer); ++sequence; lastLookupQuery = ''; nameChanged = false;
       dirty.clear(); automatic.clear(); initialValues.clear();
@@ -253,7 +301,7 @@
       if (lookupInitial && normalize(name.value).length >= 3) lookup();
     } };
     name.__beerAutofillController = controller;
-    if (normalize(name.value).length >= 3) lookup();
+    if (!fields.catalog && normalize(name.value).length >= 3) lookup();
     return controller;
   }
 

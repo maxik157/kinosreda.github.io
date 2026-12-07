@@ -1,7 +1,9 @@
 (() => {
   const resultCache = new Map();
-  const apiBase = (base = 'https://realtime.xn--80ahcljthqi.xn--p1ai') =>
-    (['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin : base).replace(/\/$/, '');
+  const apiBase = ({ production = false } = {}) =>
+    !production && ['localhost', '127.0.0.1'].includes(location.hostname)
+      ? location.origin
+      : 'https://realtime.xn--80ahcljthqi.xn--p1ai';
   const load = (url) => new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
@@ -67,10 +69,10 @@
       signal?.removeEventListener('abort', abort);
     }
   }
-  async function remove(url, { signal, base = 'https://realtime.xn--80ahcljthqi.xn--p1ai' } = {}) {
+  async function remove(url, { signal, base = apiBase() } = {}) {
     if (await hasTransparency(url)) return url;
     if (resultCache.has(url)) return resultCache.get(url);
-    const endpoints = [`${apiBase(base)}/remove-bg`];
+    const endpoints = [`${base}/remove-bg`];
     const body = JSON.stringify({ image_base64: url.split(',')[1] });
     let lastError;
     for (const endpoint of endpoints) {
@@ -115,14 +117,14 @@
     // WebP preserves alpha but is several times smaller than a PNG for product photos.
     return blob(output, 'image/webp', 0.92);
   }
-  async function fetchImage(url, { signal, base } = {}) {
+  async function fetchImage(url, { signal, base = apiBase() } = {}) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, 35000);
     try {
-      const response = await fetch(`${apiBase(base)}/fetch-image`, {
+      const response = await fetch(`${base}/fetch-image`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }), signal: controller.signal
       });

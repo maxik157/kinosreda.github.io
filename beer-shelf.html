@@ -14,6 +14,7 @@
   <link href="comfortaa.css" rel="stylesheet">
   <script src="/vendor/firebase-9.22.0/firebase-app-compat.js"></script>
   <script src="/vendor/firebase-9.22.0/firebase-database-compat.js"></script>
+  <script>window.KINOSREDA_RTDB_PROXY_BASE = 'https://realtime.xn--80ahcljthqi.xn--p1ai/firebase-rtdb';</script>
   <script src="./firebase-rtdb-rf-bypass.js?v=20261010perf"></script>
   <style>
     :root { --amber:#f4b941; --ink:#05070b; --text:#f7f2e8; --muted:#b6b0a5; --shelf-capacity:8; }
@@ -244,12 +245,13 @@
   <div id="loading"><div class="spinner"></div></div>
   <script src="beer-style-detect.js"></script>
   <script src="beer-facts.js"></script>
-  <script src="beer-data-autofill.js"></script>
-  <script src="beer-image-process.js"></script>
-  <script src="beer-shelf-modal.js"></script>
+  <script src="beer-catalog.js"></script>
+  <script src="beer-data-autofill.js?v=20261207"></script>
+  <script src="beer-image-process.js?v=20261207"></script>
+  <script src="beer-shelf-modal.js?v=20261207"></script>
   <link rel="stylesheet" href="beer-scanner.css">
-  <link rel="stylesheet" href="beer-form.css">
-  <script src="beer-scanner.js"></script>
+  <link rel="stylesheet" href="beer-form.css?v=20261207">
+  <script src="beer-scanner.js?v=20261207"></script>
   <script>
     const firebaseConfig={apiKey:"AIzaSyBwp4ZNbJuUM5sY0qMffvZTHr2PDvc2iLc",authDomain:"kinosreda-ce8ef.firebaseapp.com",databaseURL:"https://kinosreda-ce8ef-default-rtdb.europe-west1.firebasedatabase.app",projectId:"kinosreda-ce8ef",storageBucket:"kinosreda-ce8ef.firebasestorage.app",messagingSenderId:"889337905300",appId:"1:889337905300:web:325aea2f3fb3c6b44a7481"};
     const LONG_PRESS_MS=420;
@@ -418,7 +420,7 @@
     function setBeerSort(mode){if(!['title','date','rating','personal'].includes(mode))return;state.sortMode=mode;try{localStorage.setItem('beerShelfSort',mode);}catch(_){}els.sortMenu.classList.remove('is-open');syncSortControls();render();}
     function applySnapshot(raw){const entries=Array.isArray(raw)?raw.map((value,index)=>[String(index),value]):Object.entries(raw||{});state.beers=entries.map(([key,value],index)=>normalize(value,index,key));render();BeerScanner.refresh();}
     async function boot(){if('serviceWorker'in navigator)navigator.serviceWorker.register('beer-image-cache-sw.js',{scope:'./'}).catch(()=>{});try{state.capacityWanted=Number.parseInt(localStorage.getItem('beerShelfCapacity'),10)||8;setExperimentalFocus(localStorage.getItem('beerShelfExperimentalFocus')==='1');const savedSort=localStorage.getItem('beerShelfSort');if(['title','date','rating','personal','manual'].includes(savedSort))state.sortMode=savedSort;}catch(_){}refreshShelfCapacity();syncPageZoomGesture();syncSortControls();syncBeerSearchReset();els.focusToggle.addEventListener('click',()=>setExperimentalFocus(!state.experimentalFocus));els.shelfCapacity.addEventListener('input',event=>applyShelfCapacity(event.target.value));els.add.addEventListener('click',openFullAdd);els.searchReset.addEventListener('click',resetBeerSearch);els.searchButton.addEventListener('click',()=>setBeerSearchOpen(!els.searchPopover.classList.contains('is-open')));els.searchQuery.addEventListener('input',event=>{state.searchQuery=event.target.value;syncBeerSearchReset();render();});els.searchQuery.addEventListener('keydown',event=>{if(event.key==='Escape')closeBeerSearch();});els.sortButton.addEventListener('click',()=>{els.sortMenu.classList.toggle('is-open');syncSortControls();});els.sortMenu.addEventListener('click',event=>{const button=event.target.closest('[data-sort]');if(button)setBeerSort(button.dataset.sort);});document.addEventListener('click',event=>{if(!event.target.closest('.sort-wrap')&&els.sortMenu.classList.contains('is-open')){els.sortMenu.classList.remove('is-open');syncSortControls();}if(!event.target.closest('.search-wrap')&&!event.target.closest('.search-reset'))closeBeerSearch();});window.addEventListener('scroll',()=>{closeBeerFocus(true);clearTouchBeerInfo();scheduleBeerImageScan();},{passive:true});window.addEventListener('resize',()=>{closeBeerFocus(true);scheduleShelfResize();},{passive:true});window.visualViewport?.addEventListener('resize',syncPageZoomGesture,{passive:true});try{window.parent.visualViewport?.addEventListener('resize',syncPageZoomGesture,{passive:true});}catch(_){}if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);state.db=firebase.database();state.db.ref('users').on('value',snapshot=>{state.avatarByName.clear();Object.entries(snapshot.val()||{}).forEach(([login,user])=>{const url=String(user?.avatarUrl||'').trim();if(!validAvatarUrl(url))return;state.avatarByName.set(avatarNameKey(login),url);if(user?.name)state.avatarByName.set(avatarNameKey(user.name),url);});if(state.focusButton){const beer=state.beers.find(item=>item.key===state.focusButton.dataset.key);if(beer)fillFocusInfo(beer);}},()=>{});state.db.ref('beerRating').on('value',snapshot=>{applySnapshot(snapshot.val());els.loading.hidden=true;},()=>{els.loading.hidden=true;els.rows.innerHTML='<p class="empty">Не удалось загрузить рейтинг.</p>';});}
-    BeerScanner.bind(document.getElementById('scanBeerButton'), {getCatalog:()=>state.beers.map(beer=>({key:beer.key,record:beer.record})),getUserName:userName,onEditRecord:(item,onClose)=>BeerShelfModal.open({db:state.db,mode:'edit',key:item.key,record:item.record,onClose}),onAddRecord:(record,onClose)=>BeerShelfModal.open({db:state.db,mode:'add',record,onClose})});
+    BeerScanner.bind(document.getElementById('scanBeerButton'), {production:true,getCatalog:()=>state.beers.map(beer=>({key:beer.key,record:beer.record})),getUserName:userName,onEditRecord:(item,onClose)=>BeerShelfModal.open({db:state.db,mode:'edit',key:item.key,record:item.record,onClose}),onAddRecord:(record,onClose)=>BeerShelfModal.open({db:state.db,mode:'add',record,onClose})});
     boot();
   </script>
 </body>

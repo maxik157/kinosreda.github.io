@@ -1,7 +1,7 @@
 (() => {
   const CAMERA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/></svg>';
-  const apiBase = () => String(window.BEER_RECOGNITION_API_BASE ||
-    (['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin : 'https://realtime.xn--80ahcljthqi.xn--p1ai')).replace(/\/$/, '');
+  const apiBase = (production) => String(window.BEER_RECOGNITION_API_BASE ||
+    (!production && ['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin : 'https://realtime.xn--80ahcljthqi.xn--p1ai')).replace(/\/$/, '');
   const value = v => v === undefined || v === null || v === '' ? 'Не указано' : String(v);
   const guessedName = text => String(text || '').split(/\n+/).map(line => line.trim())
     .filter(line => /[a-zа-яё]{3}/i.test(line) && !/(?:\b(?:ml|cl|vol|alc|ingredients|brewed|since|www|http|recycl|deposit|bottle|imported|produced|barcode)\b|состав|изготов|годен|производител|объем|объём)/i.test(line))
@@ -24,7 +24,7 @@
     button.innerHTML = `${CAMERA_ICON}<span>Сканировать</span>`;
     button.setAttribute('aria-label', 'Распознать пиво по этикетке');
     button.addEventListener('click', () => open(options, button));
-    const warm = () => fetch(`${apiBase()}/beer-recognize/status`, { signal: AbortSignal.timeout(10_000) }).catch(() => {});
+    const warm = () => fetch(`${apiBase(options.production)}/beer-recognize/status`, { signal: AbortSignal.timeout(10_000) }).catch(() => {});
     button.addEventListener('pointerenter', warm, { once: true });
     button.addEventListener('focus', warm, { once: true });
     // Warm the existing reference index while the rating is being viewed.
@@ -248,7 +248,7 @@
         stopCamera(); video.hidden = true; guide.hidden = true; preview.hidden = false;
         if (photoUrl) URL.revokeObjectURL(photoUrl);
         photoUrl = URL.createObjectURL(blob); preview.src = photoUrl;
-        const response = await fetch(`${apiBase()}/beer-recognize`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, signal: controller.signal });
+        const response = await fetch(`${apiBase(options.production)}/beer-recognize`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, signal: controller.signal });
         const data = await response.json();
         if (closed || token !== sequence) return;
         if (!response.ok) throw new Error(data.error || 'recognition_unavailable');

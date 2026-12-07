@@ -124,3 +124,22 @@ Then run:
 ```sh
 python -m pytest tests/test_rembg_service.py -q
 ```
+
+## Beer shelf catalogue
+
+The add-beer form on the shelf uses the production
+[beer catalogue](https://realtime.xn--80ahcljthqi.xn--p1ai/beer-catalog.json)
+at every origin, including localhost. The local copy is `data/beer-catalog.json`.
+The importer reads the original product names and characteristics. Source
+product pages and available product photo URLs are included in the snapshot.
+
+To rebuild the snapshot, install `beautifulsoup4`, `lxml` and `requests` in a
+Python virtual environment and run
+`python scripts/import-beer-catalog.py --cache /tmp/beer-catalog-new`.
+Use a new cache directory for a fresh import. The same directory can be used
+again to resume an interrupted import.
+
+The realtime HTTPS server includes `services/beer-catalog.nginx.conf` and
+serves the copy at `/opt/kinosreda-realtime/data/beer-catalog.json`.
+To publish an update, copy the snapshot to a temporary file in that directory
+and rename it into place after verifying the upload.
