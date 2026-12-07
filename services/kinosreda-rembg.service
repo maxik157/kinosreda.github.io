@@ -17,7 +17,7 @@ TimeoutStopSec=12
 Environment=PYTHONUNBUFFERED=1
 Environment=REMBG_MODEL_PATH=/var/lib/kinosreda-rembg/u2netp-192.onnx
 Environment=BEER_PHOTO_DIR=/var/lib/kinosreda-rembg/beer-photos
-Environment=BEER_PHOTO_CACHE_DIR=/var/cache/kinosreda-rembg/beer-photos-v1
+Environment=BEER_PHOTO_CACHE_DIR=/var/cache/kinosreda-rembg/beer-photos-v2
 StateDirectory=kinosreda-rembg
 CacheDirectory=kinosreda-rembg
 MemoryHigh=225M

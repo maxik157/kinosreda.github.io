@@ -216,7 +216,7 @@
       try {
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
         const key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-        const url = base + '/beer-catalog-photo/' + key + '.webp';
+        const url = base + '/beer-catalog-photo/' + key + '.webp?v=2';
         let response;
         for (let attempt = 0; attempt < 2; attempt++) {
           response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]) });
