@@ -1,7 +1,9 @@
 (() => {
   const resultCache = new Map();
-  const apiBase = (base = 'https://realtime.xn--80ahcljthqi.xn--p1ai') =>
-    (['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin : base).replace(/\/$/, '');
+  const apiBase = ({ production = false } = {}) =>
+    !production && ['localhost', '127.0.0.1'].includes(location.hostname)
+      ? location.origin
+      : 'https://realtime.xn--80ahcljthqi.xn--p1ai';
   const load = (url) => new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
@@ -67,11 +69,11 @@
       signal?.removeEventListener('abort', abort);
     }
   }
-  async function remove(url, { signal, base = 'https://realtime.xn--80ahcljthqi.xn--p1ai' } = {}) {
+  async function remove(url, { signal, base = apiBase() } = {}) {
     if (await hasTransparency(url)) return url;
     if (resultCache.has(url)) return resultCache.get(url);
-    const endpoints = [`${apiBase(base)}/remove-bg`];
-    const body = JSON.stringify({ image_base64: url.split(',')[1] });
+    const endpoints = [`${base}/remove-bg`];
+    const body = JSON.stringify({ image_base64: url.split(',')[1], output_format: 'webp' });
     let lastError;
     for (const endpoint of endpoints) {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -115,14 +117,14 @@
     // WebP preserves alpha but is several times smaller than a PNG for product photos.
     return blob(output, 'image/webp', 0.92);
   }
-  async function fetchImage(url, { signal, base } = {}) {
+  async function fetchImage(url, { signal, base = apiBase() } = {}) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(abort, 35000);
     try {
-      const response = await fetch(`${apiBase(base)}/fetch-image`, {
+      const response = await fetch(`${base}/fetch-image`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }), signal: controller.signal
       });
@@ -135,5 +137,62 @@
       signal?.removeEventListener('abort', abort);
     }
   }
-  window.BeerImageProcess = { apiBase, fetchImage, prepare, remove, normalize, hasTransparency };
+  function bindCatalogPhoto({ base, getImage, preview, status, isBusy, signal }) {
+    let displayed = '';
+    let processing = null;
+
+    function cancel() {
+      if (!processing) return;
+      processing.abort();
+      processing = null;
+      status('');
+    }
+
+    async function useImage(source) {
+      if (isBusy() || (getImage() && getImage() !== displayed)) return;
+      cancel();
+      displayed = source || '';
+      preview(displayed);
+      if (!source) return;
+
+      const controller = new AbortController();
+      processing = controller;
+      status('Удаляем фон фото из каталога…');
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+        const key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        const url = base + '/beer-catalog-photo/' + key + '.webp';
+        let response;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]) });
+          if (response.ok) {
+            await response.blob();
+            break;
+          }
+          await response.body?.cancel();
+          if (response.status !== 503 || attempt) throw new Error('catalog_photo_unavailable');
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        if (!controller.signal.aborted) {
+          displayed = url;
+          preview(url);
+          status('');
+        }
+      } catch (_) {
+        if (!controller.signal.aborted) status('Не удалось удалить фон. Оставлено фото из каталога.');
+      } finally {
+        if (processing === controller) processing = null;
+      }
+    }
+
+    function clearImage() {
+      cancel();
+      if (displayed && getImage() === displayed) preview('');
+      displayed = '';
+    }
+
+    signal?.addEventListener('abort', cancel, { once: true });
+    return { useImage, clearImage, cancel, get pending() { return processing !== null; } };
+  }
+  window.BeerImageProcess = { apiBase, fetchImage, prepare, remove, normalize, hasTransparency, bindCatalogPhoto };
 })();

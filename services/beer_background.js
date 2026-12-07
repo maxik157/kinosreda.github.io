@@ -41,7 +41,7 @@ async function ensureWorker() {
       workerError = '';
       worker = spawn(python, ['-m', 'uvicorn', 'services.rembg_service:app', '--host', '127.0.0.1', '--port', '8787'], {
         cwd: root,
-        env: { ...process.env, OMP_NUM_THREADS: '2', REMBG_MODEL: process.env.REMBG_MODEL || 'silueta', REMBG_QUEUE_TIMEOUT: '30', PYTHONUNBUFFERED: '1' },
+        env: { ...process.env, OMP_NUM_THREADS: '1', OPENBLAS_NUM_THREADS: '1', REMBG_QUEUE_TIMEOUT: '3', PYTHONUNBUFFERED: '1' },
         stdio: ['ignore', 'ignore', 'pipe']
       });
       worker.stderr.on('data', (data) => { workerError = (workerError + data).slice(-2000); });

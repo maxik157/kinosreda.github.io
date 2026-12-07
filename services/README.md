@@ -67,7 +67,24 @@ node --test tests/beer-recognition.test.js
 
 ## Background removal
 
-An isolated FastAPI service exposing `POST /remove-bg` for background removal.
+The FastAPI service exposes `POST /remove-bg` for PNG cutouts. Photos with a
+uniform light background use an edge-connected colour mask. Other photos use
+a single-threaded ONNX Runtime session with the U2NetP model at 192 × 192.
+
+`GET /beer-catalog-photo/<sha256>.webp` resolves image URLs from the current
+catalogue by the SHA-256 of their UTF-8 URL. Nginx routes it through
+`services/beer-catalog.nginx.conf`. Transparent images are cached atomically
+under `/var/cache/kinosreda-rembg/beer-photos-v1` in production, with a 128 MiB
+limit. A fresh catalogue entry is processed on first use. The original photo
+remains available in the form if processing fails.
+
+Production loads the model from `/var/lib/kinosreda-rembg/u2netp-192.onnx`.
+Build it with `scripts/realtime/prepare_rembg_model.py` and the `onnx` build
+dependency from the upstream
+[U2NetP model](https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx).
+The build script verifies the upstream model digest. The running service loads
+the model from disk. For local development, set `REMBG_MODEL_PATH` to a
+prepared model or put the original U2NetP model in `~/.u2net/u2netp.onnx`.
 
 Production Nginx owns the CORS policy for `/remove-bg`, including preflight,
 upstream failures and its own 413/502/504 responses. A `map` at HTTP scope is
@@ -124,3 +141,29 @@ Then run:
 ```sh
 python -m pytest tests/test_rembg_service.py -q
 ```
+
+## Beer shelf catalogue
+
+The add-beer form on the shelf uses the production
+[beer catalogue](https://realtime.xn--80ahcljthqi.xn--p1ai/beer-catalog.json)
+at every origin, including localhost. The local copy is `data/beer-catalog.json`.
+The catalogue combines День Свободен, Pintas, Alco.Moscow, RusBeerShop and
+Бирконтора. Search uses complete bottled and canned entries in `beers`.
+Other source records are preserved in `archive`. Merged entries retain
+their original source URLs, known names and package photos.
+
+To rebuild the snapshot, install `beautifulsoup4`, `lxml` and `requests` in a
+Python virtual environment and run
+```sh
+python scripts/import-beer-catalog.py --cache /tmp/densvoboden-new --output /tmp/densvoboden.json
+python scripts/enrich-beer-catalog.py --base /tmp/densvoboden.json --cache /tmp/beer-catalog-new --output /tmp/enriched-beers.json
+python scripts/extend-beer-catalog.py --base /tmp/enriched-beers.json --cache /tmp/beer-catalog-shops --output data/beer-catalog.json
+```
+
+Use new cache directories for a fresh import. The same directories can be used
+again to resume an interrupted import.
+
+The realtime HTTPS server includes `services/beer-catalog.nginx.conf` and
+serves the copy at `/opt/kinosreda-realtime/data/beer-catalog.json`.
+To publish an update, copy the snapshot to a temporary file in that directory
+and rename it into place after verifying the upload.
