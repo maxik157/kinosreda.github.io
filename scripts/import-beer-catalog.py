@@ -121,7 +121,7 @@ class CatalogReader:
         self.next_slot = 0
         self.cache.mkdir(parents=True, exist_ok=True)
 
-    def html(self, url, filename):
+    def download(self, url, filename):
         path = self.cache / filename
         if not path.exists():
             if not hasattr(self.session, 'http'):
@@ -145,7 +145,10 @@ class CatalogReader:
                     if attempt == 4:
                         raise
                     sleep(2 ** attempt)
-        return BeautifulSoup(path.read_bytes(), 'lxml')
+        return path
+
+    def html(self, url, filename):
+        return BeautifulSoup(self.download(url, filename).read_bytes(), 'lxml')
 
     def listings(self, first, pool):
         pagination = first.select_one('.pagination.menu')

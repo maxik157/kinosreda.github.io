@@ -279,7 +279,7 @@
           }
           calculateCalories();
           fields.catalog.useImage(beer.imageUrl);
-          setStatus('Данные из каталога «День Свободен»', 'ok');
+          setStatus('Данные из каталога', 'ok');
         },
         signal: fields.signal
       });

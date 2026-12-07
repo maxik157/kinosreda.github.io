@@ -13,8 +13,8 @@
         return response.json();
       })
       .then(({ beers }) => beers.map((beer) => {
-        const name = normalize(beer.name);
-        return { beer, name, words: name.split(' ') };
+        const names = [beer.name, ...(beer.aliases || [])].map(normalize);
+        return { beer, names };
       }))
       .catch((error) => {
         catalogRequest = undefined;
@@ -25,15 +25,16 @@
 
   function search(catalog, query) {
     const words = query.split(' ');
-    return catalog.map((entry) => {
-      let rank = 0;
-      if (entry.name === query) rank = 4;
-      else if (entry.name.startsWith(query)) rank = 3;
-      else if (entry.name.includes(query)) rank = 2;
-      else if (words.every((word) => entry.words.some((part) => part.startsWith(word)))) rank = 1;
-      return { entry, rank };
-    }).filter(({ rank }) => rank)
-      .sort((a, b) => b.rank - a.rank || a.entry.name.length - b.entry.name.length
+    const score = (name) => {
+      if (name === query) return 4;
+      if (name.startsWith(query)) return 3;
+      if (name.includes(query)) return 2;
+      const parts = name.split(' ');
+      return words.every((word) => parts.some((part) => part.startsWith(word))) ? 1 : 0;
+    };
+    return catalog.map((entry) => ({ entry, rank: Math.max(...entry.names.map(score)) }))
+      .filter(({ rank }) => rank)
+      .sort((a, b) => b.rank - a.rank || a.entry.beer.name.length - b.entry.beer.name.length
         || a.entry.beer.name.localeCompare(b.entry.beer.name))
       .slice(0, 8).map(({ entry }) => entry.beer);
   }
@@ -92,10 +93,9 @@
           const detail = document.createElement('small');
           detail.textContent = [
             beer.volume && `${String(beer.volume).replace('.', ',')} л`,
-            beer.package?.toLowerCase(),
             beer.alcohol != null && `${String(beer.alcohol).replace('.', ',')}%`,
             beer.style,
-            beer.brewery
+            beer.country
           ].filter(Boolean).join(' · ');
           option.append(detail);
           option.addEventListener('mousedown', (event) => event.preventDefault());
