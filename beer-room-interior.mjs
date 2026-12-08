@@ -6,8 +6,10 @@ export const shelfLayout={levels:[.62,1.06,1.42],modules:[
  {id:'back-centre',x:0,z:-7.85,yaw:0,width:4.4,columns:12},
  {id:'back-right',x:4.7,z:-7.85,yaw:0,width:4.4,columns:12},
  {id:'left-wing',x:-7.38,z:-4.4,yaw:Math.PI/2,width:4.2,columns:9},
- {id:'right-wing',x:7.38,z:-4.4,yaw:-Math.PI/2,width:4.2,columns:9}
+ {id:'right-wing',x:7.38,z:-4.4,yaw:-Math.PI/2,width:4.2,columns:9},
+ {id:'right-extension',x:7.38,z:.1,yaw:-Math.PI/2,width:4.2,columns:9}
 ]};
+export const shelfCapacity=shelfLayout.modules.reduce((total,m)=>total+m.columns*shelfLayout.levels.length,0);
 // One shared local coordinate system for every counter accessory. Keeping the
 // stool, mat and glass Z positions here prevents them drifting when the bar
 // width/depth changes.
