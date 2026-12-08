@@ -931,7 +931,7 @@
     <script type="module">
       import * as THREE from "./three.module.js";
       import { barSite } from "./beer-room-site.mjs";
-      import { buildInterior, shelfSlot } from "./beer-room-interior.mjs";
+      import { buildInterior, shelfCapacity, shelfSlot } from "./beer-room-interior.mjs?v=20261208shelves";
       import { createRoomControls, bodyPresence } from "./beer-room-controls.mjs";
       import { DrinkHand } from "./beer-room-hand.mjs";
       import { BeerPouring } from "./beer-room-pouring.mjs";
@@ -1655,11 +1655,12 @@
         worldEditor.registry?.syncContents();
       }
       function renderBeers(list) {
-        const wanted = new Set(list.map((b) => b.key));
+        const displayed = list.slice(0, shelfCapacity);
+        const wanted = new Map(displayed.map((beer) => [beer.key, beer]));
         for (const [key, model] of beerModels) {
-          const next = list.find((b) => b.key === key);
+          const next = wanted.get(key);
           if (
-            !wanted.has(key) ||
+            !next ||
             next.imageUrl !== model.userData.beer?.imageUrl
           ) {
             if (selected === model) returnSelected(true);
@@ -1669,7 +1670,11 @@
             homePositions.delete(key);
           }
         }
-        for (const [index, beer] of list.entries()) {
+        const occupied = new Set(
+          [...beerModels.values()].map((model) => model.userData.catalogIndex),
+        );
+        let freeSlot = 0;
+        for (const beer of displayed) {
           const model = beerModels.get(beer.key);
           if (model) {
             model.userData.beer = beer;
@@ -1678,13 +1683,16 @@
               if (o.userData.beerKey) o.userData.beer = beer;
             });
           } else {
+            while (occupied.has(freeSlot)) freeSlot++;
             if (beer.imageUrl) pendingTextures++;
-            placeBeer(beer, index);
+            placeBeer(beer, freeSlot++);
           }
         }
         status.classList.add("is-ready");
         status.querySelector("span").textContent =
-          `${list.length} ${list.length === 1 ? "напиток" : "напитков"} на полке`;
+          displayed.length < list.length
+            ? `На полках бара ${displayed.length} из ${list.length} напитков`
+            : `${displayed.length} ${displayed.length === 1 ? "напиток" : "напитков"} на полке`;
       }
       function normalize(raw, index, key) {
         const r = raw || {};
@@ -2281,6 +2289,8 @@
       $("sipGlass").addEventListener("click", () => hand.beginDrink());
       $("placeGlass").addEventListener("click", () => hand.putHeld());
       controls.pause();
+      // Slow artwork can finish in the background after the room is ready.
+      const waitForPackagesUntil = performance.now() + 12000;
       startup = createSceneStartup({
         app,
         loader,
@@ -2292,10 +2302,11 @@
           startupFlags.catalogueReady &&
           hand.loaded &&
           sceneLoads.pending === 0 &&
-          pendingTextures === 0 &&
-          activeTextureLoads === 0 &&
-          textureQueue.length === 0 &&
-          retryPending === 0 &&
+          ((pendingTextures === 0 &&
+            activeTextureLoads === 0 &&
+            textureQueue.length === 0 &&
+            retryPending === 0) ||
+            performance.now() >= waitForPackagesUntil) &&
           Math.abs(environment.progress - (environment.open ? 1 : 0)) <
             0.0001 &&
           (!environment.open || environment.outdoors.lake.stats.bakeCount > 0),
@@ -2380,10 +2391,9 @@
       } catch {
         catalogFallback();
       }
-      if (cachedCatalog)
-        setTimeout(() => {
-          if (!startupFlags.catalogueReady) catalogFallback();
-        }, 4000);
+      setTimeout(() => {
+        if (!startupFlags.catalogueReady) catalogFallback();
+      }, cachedCatalog ? 4000 : 12000);
     </script>
   </body>
 </html>
