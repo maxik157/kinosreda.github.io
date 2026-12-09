@@ -110,8 +110,10 @@ export function mountCalendar(root, app, { date, status, watch }) {
             ${monthGrid()}
             <div class="movie-calendar-agenda"></div>
         </section>
-        <section class="movie-calendar-library" aria-label="Фильмы без даты">
-            <h3>Без даты</h3>
+        <section class="movie-calendar-library" aria-label="Бэклог" data-backlog-drop>
+            <div class="movie-calendar-backlog-target">${icon('back')}<h3>Бэклог</h3>
+                <span>Перетащите сюда фильм из расписания</span>
+            </div>
             <label class="movie-search">${icon('search')}<input type="search" placeholder="Найти фильм" aria-label="Найти фильм для расписания"></label>
             <div class="movie-calendar-pool"></div>
         </section>
@@ -120,6 +122,7 @@ export function mountCalendar(root, app, { date, status, watch }) {
     const find = selector => root.querySelector(selector);
     const grid = find('.movie-calendar-days');
     const pool = find('.movie-calendar-pool');
+    const backlog = find('[data-backlog-drop]');
     const agenda = find('.movie-calendar-agenda');
     const hint = find('[data-calendar-hint]');
     const search = find('input[type="search"]');
@@ -128,7 +131,8 @@ export function mountCalendar(root, app, { date, status, watch }) {
     function source(id) {
         const movie = app.state().movies.find(item => item.id === id && item.status === 'backlog');
         if (!movie) return null;
-        return { id, title: movie.info.title, version: planVersion(app.state().plans.find(plan => plan.movieId === id)) };
+        const plan = app.state().plans.find(item => item.movieId === id);
+        return { id, title: movie.info.title, version: planVersion(plan), date: plan?.date || '' };
     }
 
     function render() {
@@ -140,12 +144,11 @@ export function mountCalendar(root, app, { date, status, watch }) {
             const id = escape(movie.id);
             const title = escape(movie.info.title);
             return `<div class="movie-calendar-film">
-                <button type="button" class="movie-calendar-select" data-pick="${id}" data-calendar-drag="${id}" aria-pressed="${picked?.id === movie.id}">
+                <button type="button" class="movie-calendar-select" data-pick="${id}" data-calendar-drag="${id}" aria-pressed="${picked?.id === movie.id}" ${inAgenda ? 'aria-keyshortcuts="Delete"' : ''}>
                     ${image(movie.info, 'small')}<strong>${title}</strong>${icon('grip')}
                 </button>
                 ${inAgenda ? `<div class="movie-calendar-film-actions">
                     ${button('Отметить просмотренным', 'check', 'watch', { iconOnly: true, id: movie.id })}
-                    ${button('Вернуть в бэклог', 'back', 'unschedule', { iconOnly: true, id: movie.id })}
                 </div>` : ''}
             </div>`;
         }
@@ -157,7 +160,7 @@ export function mountCalendar(root, app, { date, status, watch }) {
         hint.textContent = picked ? `«${picked.title}» · выберите день` : '';
         renderMonth(grid, month, day, today, byDate, {
             chips: movie => `<button type="button" class="movie-calendar-chip" data-calendar-drag="${escape(movie.id)}" data-pick="${escape(movie.id)}"
-                aria-label="Перенести фильм «${escape(movie.info.title)}»" title="${escape(movie.info.title)}" aria-pressed="${picked?.id === movie.id}">${escape(movie.info.title)}</button>`
+                aria-label="Перенести фильм «${escape(movie.info.title)}»" title="${escape(movie.info.title)}" aria-pressed="${picked?.id === movie.id}" aria-keyshortcuts="Delete">${escape(movie.info.title)}</button>`
         });
 
         const films = byDate.get(day) || [];
@@ -209,6 +212,10 @@ export function mountCalendar(root, app, { date, status, watch }) {
         write(() => app.store.schedule(film.id, value, app.user(), { expected: film.version }), 'Расписание обновлено.');
     }
 
+    function returnToBacklog(film) {
+        write(() => app.store.unschedule(film.id, film.version), 'Фильм возвращён в бэклог.');
+    }
+
     search.addEventListener('input', render);
     root.addEventListener('click', event => {
         const target = event.target.closest('button');
@@ -231,24 +238,35 @@ export function mountCalendar(root, app, { date, status, watch }) {
             }
         } else if (action === 'watch') {
             return watch(id);
-        } else if (action === 'unschedule') {
-            const film = source(id);
-            if (film) write(() => app.store.unschedule(id, film.version), 'Фильм возвращён в бэклог.');
-            return;
         }
         status('');
         render();
+    });
+
+    root.addEventListener('keydown', event => {
+        if (event.key !== 'Delete') return;
+        const id = event.target.closest('[data-calendar-drag]')?.dataset.calendarDrag;
+        const film = source(id);
+        if (!film?.version) return;
+        event.preventDefault();
+        returnToBacklog(film);
     });
 
     bindFilmDrag(root, {
         source: '[data-calendar-drag]',
         scroller: dialogBody,
         start: handle => !pending && source(handle.dataset.calendarDrag),
-        locate: hit => {
+        locate: (hit, x, y, film) => {
+            if (film.version && hit && backlog.contains(hit) && (film.date || hit.closest('.movie-calendar-backlog-target'))) {
+                return { element: backlog, edge: 'backlog' };
+            }
             const element = hit?.closest('[data-day-slot]');
             return element && root.contains(element) ? { element, edge: 'day' } : null;
         },
-        drop: (film, target) => assign(film, target.element.dataset.daySlot)
+        drop(film, target) {
+            if (target.edge === 'backlog') returnToBacklog(film);
+            else assign(film, target.element.dataset.daySlot);
+        }
     });
 
     render();

@@ -205,6 +205,7 @@ export function createDialogs(root, app) {
                 ${field('kinopoisk', 'Оценка Кинопоиска', info.kinopoisk, 'type="number" min="1" max="10" step="0.1"')}
                 ${field('poster', 'Ссылка на постер', info.poster, 'type="url" maxlength="2048"')}
                 ${field('url', 'Страница фильма', info.url, 'type="url" maxlength="2048"')}
+                ${field('trailerUrl', 'Прямая HTTPS-ссылка на трейлер', info.trailerUrl, 'type="url" maxlength="2048"')}
             </details>
             <div class="movie-dialog-actions">${submit(movie ? 'Сохранить' : 'Добавить фильм', movie ? 'check' : 'plus')}
                 ${info.catalogStatus === 'partial' ? button('Повторить запрос', 'refresh', 'retry') : ''}
@@ -237,6 +238,9 @@ export function createDialogs(root, app) {
                 if (read(key) && !safeUrl(read(key))) return status('Введите ссылку с http или https.');
                 patch[key] = read(key);
             }
+            const trailerUrl = read('trailerUrl');
+            if (trailerUrl && !safeUrl(trailerUrl).startsWith('https://')) return status('Введите HTTPS-ссылку на трейлер.');
+            if (trailerUrl || info.trailerUrl) patch.trailerUrl = trailerUrl;
             if (patch.poster !== (info.poster || '')) patch.thumbnail = patch.poster;
             save(() => movie ? app.store.edit(movie.id, patch) : app.store.add(patch, app.user()),
                 () => app.notice(movie ? 'Карточка обновлена.' : 'Фильм добавлен в бэклог.'));

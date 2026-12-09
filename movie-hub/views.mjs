@@ -124,6 +124,7 @@ export function hero({ movie, plan, hasBacklog }, eager = true) {
     return `<div class="movie-hero${cover ? ' movie-hero--film' : hasPoster ? ' movie-hero--portrait' : ''}">
         <img class="movie-hero-art" src="${escape(backdrop)}" alt="" loading="${eager ? 'eager' : 'lazy'}"${eager ? ' fetchpriority="high"' : ''}>
         <div class="movie-hero-scrim"></div>
+        ${hasPoster ? `<button class="movie-hero-poster" type="button" data-action="details" data-id="${escape(movie.id)}" aria-label="Подробнее о фильме ${escape(info.title)}">${image(info, 'large')}</button>` : ''}
         <div class="movie-hero-content">
             <h2>${movie ? escape(info.title) : 'Выберите фильм'}</h2>
             ${movie ? `
@@ -137,7 +138,6 @@ export function hero({ movie, plan, hasBacklog }, eager = true) {
                     ${button('Подробнее', 'info', 'details', { iconOnly: true, id: movie.id })}</div>
             ` : `<div class="movie-actions">${button(hasBacklog ? 'Выбрать фильм' : 'Добавить фильм', hasBacklog ? 'arrow' : 'plus', hasBacklog ? 'replace' : 'add', { primary: true })}</div>`}
         </div>
-        ${hasPoster ? `<button class="movie-hero-poster" type="button" data-action="details" data-id="${escape(movie.id)}" aria-label="Подробнее о фильме ${escape(info.title)}">${image(info, 'large')}</button>` : ''}
     </div>`;
 }
 

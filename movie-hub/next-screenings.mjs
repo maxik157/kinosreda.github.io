@@ -1,4 +1,6 @@
 import { escape, groupAvatars, hero, icon } from './views.mjs';
+import { trailerUrlFor } from './trailer-sources.mjs';
+import { mountTrailer } from './trailer.mjs';
 
 const interval = 5000;
 
@@ -22,6 +24,9 @@ export function mountNextScreenings(holder, reducedMotion) {
     let previousMarkup;
     let previousNavigation;
     let previousMembers;
+    let trailer;
+    let trailerHero;
+    let trailerVisible = false;
 
     function canRotate() {
         return reel.children.length > 1 && reel.clientWidth && !paused && !reducedMotion.matches && !document.hidden &&
@@ -29,7 +34,30 @@ export function mountNextScreenings(holder, reducedMotion) {
             !holder.hasAttribute('data-drop-edge') && !document.body.hasAttribute('data-movie-dialog-open');
     }
 
+    function syncTrailer() {
+        if (reducedMotion.matches) {
+            trailer?.dispose();
+            trailer = undefined;
+            trailerHero = undefined;
+            return;
+        }
+        const liveHero = reel.children[active]?.firstElementChild;
+        if (trailerHero !== liveHero) {
+            trailer?.dispose();
+            trailer = undefined;
+            trailerHero = undefined;
+        }
+        const playing = trailerVisible && reel.clientWidth > 0 && !document.hidden &&
+            !document.body.hasAttribute('data-movie-dialog-open');
+        if (playing && !trailerHero && liveHero?.parentElement.dataset.trailer) {
+            trailerHero = liveHero;
+            trailer = mountTrailer(liveHero, liveHero.parentElement.dataset.trailer);
+        }
+        trailer?.setPlaying(playing);
+    }
+
     function syncTimer() {
+        syncTrailer();
         if (reducedMotion.matches) {
             progress?.cancel();
             progress = undefined;
@@ -104,6 +132,11 @@ export function mountNextScreenings(holder, reducedMotion) {
     const activity = new MutationObserver(syncTimer);
     activity.observe(holder, { attributeFilter: ['data-drop-edge'] });
     activity.observe(document.body, { attributeFilter: ['data-movie-dialog-open'] });
+    const visibility = new IntersectionObserver(([entry]) => {
+        trailerVisible = entry.isIntersecting;
+        syncTrailer();
+    }, { threshold: .15 });
+    visibility.observe(reel);
 
     function updatePlayButton() {
         const play = pagination.querySelector('[data-hero-play]');
@@ -147,7 +180,8 @@ export function mountNextScreenings(holder, reducedMotion) {
         const plans = state.next?.date ? state.plans.filter(plan => plan.date === state.next.date) : state.plans.slice(0, 1);
         const lineup = plans.length ? plans.map(plan => ({ plan, movie: state.movies.find(movie => movie.id === plan.movieId) }))
             : [{ movie: null, hasBacklog: state.backlog.length > 0 }];
-        const markup = lineup.map((entry, index) => `<div class="movie-hero-slide" data-film="${escape(entry.movie?.id || '')}">${hero(entry, index === 0)}</div>`).join('');
+        const markup = lineup.map((entry, index) => `<div class="movie-hero-slide" data-film="${escape(entry.movie?.id || '')}"
+            data-trailer="${escape(trailerUrlFor(entry.movie?.info))}">${hero(entry, index === 0)}</div>`).join('');
         if (markup === previousMarkup) return;
 
         const previousId = reel.children[active]?.dataset.film;
@@ -168,9 +202,11 @@ export function mountNextScreenings(holder, reducedMotion) {
     }
 
     return { render, dispose() {
+        trailer?.dispose();
         progress?.cancel();
         listeners.abort();
         activity.disconnect();
+        visibility.disconnect();
         resize.disconnect();
     } };
 }
