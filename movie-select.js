@@ -128,7 +128,10 @@
   document.addEventListener('pointerdown', e => instances.forEach(item => {
     if (!item.wrapper.contains(e.target) && !item.menu.contains(e.target)) item.close();
   }));
-  document.addEventListener('scroll', e => instances.forEach(item => { if (item.opened && !item.menu.contains(e.target)) item.close(); }), true);
+  document.addEventListener('scroll', e => {
+    if (e.target.closest?.('[data-select-scroll-independent]')) return;
+    instances.forEach(item => { if (item.opened && !item.menu.contains(e.target)) item.close(); });
+  }, true);
   window.addEventListener('resize', () => instances.forEach(item => item.position()));
   window.visualViewport?.addEventListener('resize', () => instances.forEach(item => item.position()));
   window.MovieSelect = { init() {

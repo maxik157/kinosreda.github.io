@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Киносреда</title>
     <style id="ks-shell-preboot-style">html:not(.ks-shell-ready) body { visibility: hidden !important; }</style>
-    <link rel="preload" as="style" href="kinosreda-shell.css?v=20261113barplanet">
+    <link rel="preload" as="style" href="kinosreda-shell.css?v=20261209backlog">
     <script>
         // Auth gate: prevent UI flash before redirecting to login
         (function () {
@@ -3274,8 +3274,9 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="kinosreda-shell.css?v=20261113barplanet">
+    <link rel="stylesheet" href="kinosreda-shell.css?v=20261209backlog">
     <script src="kinosreda-shell.js?v=20261113barnav" defer></script>
+    <link rel="stylesheet" href="movie-hub/hub.css">
 </head>
 <body class="bg-dark min-h-screen text-white layout-sidebar ks-ui ks-page-index ks-shell-owner">
     <div class="particles" id="particles"></div>
@@ -3773,11 +3774,12 @@
                                 <div class="flex gap-2 mb-3">
                                     <input type="text" id="movieInput" placeholder="Название фильма..."
                                         class="flex-1 px-3 py-2 rounded-lg bg-gray-800/50 text-white placeholder-gray-500 border border-purple-500/30 focus:outline-none focus:border-purple-400 transition text-sm">
-                                    <button onclick="addMovie()" 
+                                    <button id="proposeMovieButton" onclick="addMovie()"
                                         class="btn-glow bg-gradient-to-r from-purple-600 to-purple-500 hover:from-purple-500 hover:to-purple-400 text-white font-bold py-2 px-3 rounded-lg transition transform hover:scale-105 text-sm">
                                         +
                                     </button>
                                 </div>
+                                <p id="proposeMovieStatus" role="status" class="text-xs text-amber-200"></p>
                                 
                                 <div id="moviesList" class="space-y-2 max-h-48 overflow-y-auto"></div>
                             </div>
@@ -3840,14 +3842,62 @@
             </div>
         </div>
 
-        <!-- Backlog Section -->
-        <div id="backlogSection" data-page="backlog" class="page page-backlog mt-12 max-w-7xl mx-auto scroll-mt-24">
-            <div class="ks-section-toolbar"><h1>Бэклог фильмов</h1></div>
-            <div class="bg-black/60 backdrop-blur-sm rounded-2xl p-6 slide-in beer-rating-card backlog-wrapper">
-                <h2 class="text-2xl font-bold text-amber-400 mb-6 flex items-center gap-3">
-                    <span class="text-3xl">🎥</span> Бэклог фильмов
-                </h2>
-                <div class="backlog-board" id="backlogBoard"></div>
+        <!-- Movie Hub -->
+        <div id="backlogSection" data-page="backlog" class="page page-backlog movie-hub-page scroll-mt-24">
+            <div class="movie-hub" id="movieHub">
+                <div class="movie-hub-head">
+                    <div class="movie-tabs" role="tablist" aria-label="Фильмы">
+                        <button type="button" id="movieLibraryTab" role="tab" aria-selected="true" aria-controls="movieLibraryPanel" data-tab="library">Бэклог</button>
+                        <button type="button" id="movieHistoryTab" role="tab" aria-selected="false" aria-controls="movieHistoryPanel" data-tab="history" tabindex="-1">История</button>
+                    </div>
+                    <div class="movie-hub-head-actions">
+                        <button type="button" class="movie-hub-button movie-calendar-trigger" data-action="calendar" aria-label="Календарь фильмов" title="Календарь фильмов">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3.5v4m9-4v4m-13 2.5h17m-11 5h5"/></svg><span>Расписание</span>
+                        </button>
+                        <button type="button" class="movie-hub-button movie-hub-button--primary" id="movieHubAddButton" aria-label="Добавить фильм">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Добавить фильм</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="movie-hub-alert" id="movieHubAlert" role="status" aria-live="polite"></div>
+                <section class="movie-next" id="movieNext" aria-label="Следующий сеанс"></section>
+                <section class="movie-library-panel" id="movieLibraryPanel" role="tabpanel" aria-labelledby="movieLibraryTab">
+                    <div class="movie-collection-toolbar">
+                        <div class="movie-library-controls">
+                            <label class="movie-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="movieHubSearch" type="search" aria-label="Найти в бэклоге" placeholder="Найти в бэклоге" autocomplete="off"></label>
+                            <select id="movieHubSort" aria-label="Сортировка бэклога"><option value="priority">По приоритету</option><option value="added">Недавно добавленные</option><option value="title">По названию</option><option value="rating">По Кинопоиску</option><option value="year">По году</option></select>
+                            <button type="button" class="movie-view-button is-active" data-view="grid" aria-label="Сетка постеров" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
+                            <button type="button" class="movie-view-button" data-view="list" aria-label="Список фильмов" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h14M6 12h14M6 18h14M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+                        </div>
+                        <details class="movie-filter-panel"><summary aria-label="Фильтры бэклога" title="Фильтры"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg></summary>
+                        <div class="movie-filters" id="movieFilterGroups">
+                            <label>Жанр<select id="movieHubGenre" aria-label="Жанр бэклога"><option value="">Все жанры</option></select></label>
+                            <label>Год<select id="movieHubYear" aria-label="Год выпуска"><option value="">Все годы</option></select></label>
+                            <label>Рейтинг Кинопоиска<select id="movieHubRating" aria-label="Рейтинг Кинопоиска"><option value="">Любой</option><option value="6">От 6</option><option value="7">От 7</option><option value="8">От 8</option><option value="9">От 9</option></select></label>
+                            <label class="movie-filter-check"><input id="movieHubCandidates" type="checkbox"> Только кандидаты</label>
+                        </div>
+                        </details>
+                    </div>
+                    <div class="movie-library" id="movieLibrary" tabindex="0" aria-label="Фильмы в бэклоге"></div>
+                    <div class="movie-rail-controls" aria-label="Навигация по бэклогу">
+                        <button class="movie-hub-icon-button" type="button" data-scroll="previous" aria-controls="movieLibrary" aria-label="Предыдущие фильмы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+                        <button class="movie-hub-icon-button" type="button" data-scroll="next" aria-controls="movieLibrary" aria-label="Следующие фильмы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+                    </div>
+                </section>
+                <section class="movie-history-panel" id="movieHistoryPanel" role="tabpanel" aria-labelledby="movieHistoryTab" hidden>
+                    <div class="movie-collection-toolbar movie-history-controls">
+                        <select id="movieHistorySort" aria-label="Сортировка истории"><option value="latest">Сначала недавние</option><option value="oldest">Сначала ранние</option><option value="rating">По общей оценке</option></select>
+                        <details class="movie-filter-panel"><summary aria-label="Фильтры истории" title="Фильтры"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg></summary>
+                        <div class="movie-filters movie-history-filters">
+                            <label>Жанр<select id="movieHistoryGenre" aria-label="Жанр просмотренного фильма"><option value="">Все жанры</option></select></label>
+                            <label>С даты<input type="date" id="movieHistorySince"></label>
+                            <label>До даты<input type="date" id="movieHistoryUntil"></label>
+                            <label>Оценка компании<select id="movieHistoryScore" aria-label="Оценка компании"><option value="">Любая</option><option value="6">От 6</option><option value="7">От 7</option><option value="8">От 8</option><option value="9">От 9</option></select></label>
+                        </div>
+                        </details>
+                    </div>
+                    <div class="movie-history" id="movieHistory" aria-label="Просмотренные фильмы"></div>
+                </section>
             </div>
         </div>
 
@@ -4185,130 +4235,6 @@
     </div>
 
     <!-- Modals -->
-    <!-- Add Column Modal -->
-    <div id="addColumnModal" class="modal fixed inset-0 bg-black/90 hidden items-center justify-center z-50">
-        <div class="bg-gray-950 rounded-2xl max-w-md w-full p-6 border border-amber-500/30 mx-4">
-            <h3 class="text-xl font-bold text-amber-400 mb-4">Добавить колонку</h3>
-            <input type="text" id="columnNameInput" placeholder="Название колонки..."
-                class="w-full px-4 py-3 rounded-xl bg-gray-900 text-white placeholder-gray-500 border border-amber-500/30 focus:outline-none focus:border-amber-400 mb-4">
-            <div class="flex gap-2">
-                <button onclick="createColumn()" class="flex-1 btn-glow bg-gradient-to-r from-green-600 to-green-500 text-white font-bold py-2 px-4 rounded-xl">
-                    Создать
-                </button>
-                <button onclick="closeAddColumnModal()" class="flex-1 btn-glow bg-gray-700 text-white font-bold py-2 px-4 rounded-xl">
-                    Отмена
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Edit Column Modal -->
-    <div id="editColumnModal" class="modal fixed inset-0 bg-black/90 hidden items-center justify-center z-50">
-        <div class="bg-gray-950 rounded-2xl max-w-md w-full p-6 border border-amber-500/30 mx-4">
-            <h3 class="text-xl font-bold text-amber-400 mb-4">Редактировать колонку</h3>
-            <input type="text" id="editColumnNameInput" placeholder="Название колонки..."
-                class="w-full px-4 py-3 rounded-xl bg-gray-900 text-white placeholder-gray-500 border border-amber-500/30 focus:outline-none focus:border-amber-400 mb-4">
-            <div class="flex gap-2 mb-3">
-                <button onclick="saveColumnEdit()" class="flex-1 btn-glow bg-gradient-to-r from-green-600 to-green-500 text-white font-bold py-2 px-4 rounded-xl">
-                    Сохранить
-                </button>
-                <button onclick="closeEditColumnModal()" class="flex-1 btn-glow bg-gray-700 text-white font-bold py-2 px-4 rounded-xl">
-                    Отмена
-                </button>
-            </div>
-            <button onclick="deleteColumn()" class="w-full btn-glow bg-gradient-to-r from-red-600 to-red-500 text-white font-bold py-2 px-4 rounded-xl">
-                🗑️ Удалить колонку
-            </button>
-        </div>
-    </div>
-
-    <!-- Add Card Modal -->
-    <div id="addCardModal" class="modal fixed inset-0 bg-black/90 hidden items-center justify-center z-50">
-        <div class="bg-gray-950 rounded-2xl max-w-md w-full p-6 border border-amber-500/30 mx-4">
-            <h3 class="text-xl font-bold text-amber-400 mb-4">Добавить фильм</h3>
-            <input type="text" id="cardTitleInput" placeholder="Название фильма..."
-                class="w-full px-4 py-3 rounded-xl bg-gray-900 text-white placeholder-gray-500 border border-amber-500/30 focus:outline-none focus:border-amber-400 mb-3">
-            <textarea id="cardDescInput" placeholder="Описание (опционально)..."
-                class="w-full px-4 py-3 rounded-xl bg-gray-900 text-white placeholder-gray-500 border border-amber-500/30 focus:outline-none focus:border-amber-400 mb-3 h-24"></textarea>
-            <input type="number" id="cardRatingInput" placeholder="Моя оценка (0-10)" min="0" max="10" step="0.1"
-                class="w-full px-4 py-3 rounded-xl bg-gray-900 text-white placeholder-gray-500 border border-amber-500/30 focus:outline-none focus:border-amber-400 mb-4">
-            <div class="flex gap-2">
-                <button onclick="createCard()" class="flex-1 btn-glow bg-gradient-to-r from-purple-600 to-purple-500 text-white font-bold py-2 px-4 rounded-xl">
-                    Добавить
-                </button>
-                <button onclick="closeAddCardModal()" class="flex-1 btn-glow bg-gray-700 text-white font-bold py-2 px-4 rounded-xl">
-                    Отмена
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Edit Card Modal -->
-    <div id="editCardModal" class="modal fixed inset-0 bg-black/90 hidden items-center justify-center z-50">
-        <div class="bg-gray-950 rounded-2xl max-w-lg w-full p-6 border border-amber-500/30 mx-4 max-h-[90vh] overflow-y-auto">
-            <h3 class="text-xl font-bold text-amber-400 mb-4">Редактировать фильм</h3>
-            <input type="text" id="editCardTitleInput" placeholder="Название фильма..."
-                class="w-full px-4 py-3 rounded-xl bg-gray-900 text-white placeholder-gray-500 border border-amber-500/30 focus:outline-none focus:border-amber-400 mb-3">
-            <textarea id="editCardDescInput" placeholder="Описание..."
-                class="w-full px-4 py-3 rounded-xl bg-gray-900 text-white placeholder-gray-500 border border-amber-500/30 focus:outline-none focus:border-amber-400 mb-3 h-24"></textarea>
-            <input type="number" id="editCardRatingInput" placeholder="Моя оценка (0-10)" min="0" max="10" step="0.1"
-                class="w-full px-4 py-3 rounded-xl bg-gray-900 text-white placeholder-gray-500 border border-amber-500/30 focus:outline-none focus:border-amber-400 mb-3">
-
-            <!-- Ratings summary (all users) -->
-            <div id="cardRatingsSection" class="bg-gray-900/50 rounded-xl p-4 mb-4 border border-amber-500/20">
-                <h4 class="text-base font-bold text-amber-300 mb-2 flex items-center gap-2">
-                    <span>⭐</span> Оценки
-                </h4>
-                <div class="text-xs text-gray-400 mb-2">Средняя: <span id="cardAvgRating" class="text-amber-300 font-bold">—</span> • Оценок: <span id="cardRatingsCount" class="text-gray-200 font-semibold">0</span></div>
-                <div id="cardRatingsList" class="text-xs text-gray-300 space-y-1 max-h-24 overflow-y-auto"></div>
-                <div class="text-[11px] text-gray-500 mt-2">Укажите <span class="text-gray-200">свою</span> оценку выше — она добавится/обновится в списке.</div>
-            </div>
-            
-            <!-- Watch History Section -->
-            <div id="watchHistorySection" class="hidden bg-gray-900/50 rounded-xl p-4 mb-4 border border-green-500/20">
-                <h4 class="text-base font-bold text-green-400 mb-3 flex items-center gap-2">
-                    <span>👁</span> История просмотров
-                </h4>
-                <div id="watchHistoryList" class="space-y-1 max-h-24 overflow-y-auto"></div>
-            </div>
-            
-            <!-- Reviews Section -->
-            <div class="bg-gray-900/50 rounded-xl p-4 mb-4 border border-blue-500/20">
-                <h4 class="text-base font-bold text-blue-400 mb-3 flex items-center gap-2">
-                    <span>💬</span> Отзывы
-                </h4>
-                <div id="cardReviewsList" class="space-y-2 mb-3 max-h-32 overflow-y-auto"></div>
-                <div id="reviewInputSection">
-                    <textarea id="cardReviewInput" placeholder="Напишите ваш отзыв..."
-                        class="w-full px-3 py-2 rounded-lg bg-gray-800/50 text-white placeholder-gray-500 border border-blue-500/30 focus:outline-none focus:border-blue-400 text-sm h-16 mb-2"></textarea>
-                    <div class="flex gap-2">
-                        <button onclick="saveCardReview()" class="flex-1 btn-glow bg-gradient-to-r from-blue-600 to-blue-500 text-white font-bold py-2 px-3 rounded-lg text-sm">
-                            Сохранить отзыв
-                        </button>
-                        <button id="deleteReviewBtn" onclick="deleteCardReview()" class="hidden btn-glow bg-gradient-to-r from-red-600 to-red-500 text-white font-bold py-2 px-3 rounded-lg text-sm">
-                            Удалить
-                        </button>
-                    </div>
-                </div>
-                <button id="deleteReviewBtnOutside" onclick="deleteCardReview()" class="hidden w-full btn-glow bg-gradient-to-r from-red-600 to-red-500 text-white font-bold py-2 px-3 rounded-lg text-sm mt-2">
-                    Удалить мой отзыв
-                </button>
-            </div>
-            
-            <div class="flex gap-2 mb-3">
-                <button onclick="saveCardEdit()" class="flex-1 btn-glow bg-gradient-to-r from-green-600 to-green-500 text-white font-bold py-2 px-4 rounded-xl">
-                    Сохранить
-                </button>
-                <button onclick="closeEditCardModal()" class="flex-1 btn-glow bg-gray-700 text-white font-bold py-2 px-4 rounded-xl">
-                    Отмена
-                </button>
-            </div>
-            <button onclick="deleteCard()" class="w-full btn-glow bg-gradient-to-r from-red-600 to-red-500 text-white font-bold py-2 px-4 rounded-xl">
-                🗑️ Удалить фильм
-            </button>
-        </div>
-    </div>
-
     <!-- Add Beer Modal -->
     <div id="addBeerModal" class="modal fixed inset-0 bg-black/90 hidden items-center justify-center z-50">
         <div class="bg-gray-950 rounded-2xl max-w-md w-full p-6 border border-amber-500/30 mx-4">
@@ -4628,7 +4554,6 @@
     <script src="beer-facts.js"></script>
     <script src="beer-style-detect.js"></script>
     <script src="beer-data-autofill.js"></script>
-    <script src="beer-image-process.js?v=20261208c"></script>
     <script>
         // Create particles
         function createParticles() {
@@ -4900,10 +4825,9 @@
         let selectedDate = null;
         let db = null;
         let useFirebase = false;
-        let data = { events: {}, backlog: { columns: [], cards: [] }, beerRating: [] };
-        let editingColumnId = null;
-        let currentColumnId = null;
-        let editingCardId = null;
+        let movieHub;
+        let movieHubLoading;
+        let data = { events: {}, beerRating: [] };
         let currentBeerIdForRating = null;
         let editingBeerId = null;
         let pendingDeleteBeerId = null;
@@ -4925,7 +4849,6 @@
         let applyPlanningEventsSnapshot = () => {};
         let lastBeerRatingHash = '';
         let lastEventsHash = '';
-        let lastBacklogHash = '';
 
         // -----------------
         // Chat (Realtime)
@@ -4995,14 +4918,10 @@
         ];
         let beerColumnsVisible = null; // set in init
 
-        let columnSortState = {}; // { columnId: 'asc' | 'desc' | null }
 
         const monthNames = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 
                            'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
         
-        const WATCHED_COLUMN_NAME = 'Просмотрены';
-        const BACKLOG_COLUMN_NAME = 'Бэклог';
-        const NEW_COLUMN_NAME = 'Новые';
 
         // -----------------
         // Birthday helpers
@@ -5258,42 +5177,6 @@
 
         function isLatin(text) {
             return /^[A-Za-z]/.test((text || '').trim());
-        }
-
-        // -----------------
-        // Backlog: per-user ratings for movies
-        // -----------------
-        function getCardRatingsObject(card) {
-            if (card && card.ratings && typeof card.ratings === 'object') return card.ratings;
-            // legacy fallback: single numeric rating stored as card.rating
-            const legacy = card ? (parseFloat(card.rating) || 0) : 0;
-            if (legacy > 0) {
-                const k = (card && card.author) ? card.author : 'Автор';
-                return { [k]: legacy };
-            }
-            return {};
-        }
-
-        function getCardAvgRating(card) {
-            const entries = Object.entries(getCardRatingsObject(card));
-            if (!entries.length) return 0;
-            const sum = entries.reduce((s, [, r]) => s + (parseFloat(r) || 0), 0);
-            return sum / entries.length;
-        }
-
-        function getCardRatingsCount(card) {
-            return Object.keys(getCardRatingsObject(card)).length;
-        }
-
-        function buildCardRatingsLine(card, maxItems = 3) {
-            const entries = Object.entries(getCardRatingsObject(card));
-            if (!entries.length) return { short: '', full: '' };
-            // stable order
-            entries.sort((a, b) => collator.compare(a[0], b[0]));
-            const full = entries.map(([n, r]) => `${n}: ${String(r)}`).join(', ');
-            const shown = entries.slice(0, maxItems).map(([n, r]) => `${n}: ${String(r)}`);
-            const more = entries.length > maxItems ? ` +${entries.length - maxItems}` : '';
-            return { short: shown.join(' • ') + more, full };
         }
 
         // Firebase Config
@@ -6987,44 +6870,6 @@
             syncMusicFullscreenTransitionMode(activeLayoutPage);
         });
 
-        function syncBacklogHeight() {
-            const useSidebar = document.body.classList.contains('layout-sidebar');
-            const backlog = document.getElementById('backlogSection');
-            if (!backlog) return;
-            const isActive = backlog.classList.contains('is-active');
-            if (!useSidebar || !isActive) {
-                backlog.style.removeProperty('--backlog-board-height');
-                const board = document.getElementById('backlogBoard');
-                if (board) {
-                    board.style.removeProperty('height');
-                    board.style.removeProperty('max-height');
-                }
-                return;
-            }
-            const shell = document.querySelector('.content-shell');
-            const wrapper = backlog.querySelector('.backlog-wrapper');
-            const board = document.getElementById('backlogBoard');
-            if (!shell || !wrapper || !board) return;
-
-            const shellStyles = getComputedStyle(shell);
-            const wrapperStyles = getComputedStyle(wrapper);
-            const shellPad = parseFloat(shellStyles.paddingTop || 0) + parseFloat(shellStyles.paddingBottom || 0);
-            const wrapperPad = parseFloat(wrapperStyles.paddingTop || 0) + parseFloat(wrapperStyles.paddingBottom || 0);
-            const header = wrapper.querySelector('h2');
-            const headerHeight = header && getComputedStyle(header).display !== 'none'
-                ? header.getBoundingClientRect().height
-                : 0;
-            const toolbar = backlog.querySelector(':scope > .ks-section-toolbar');
-            const toolbarStyles = toolbar ? getComputedStyle(toolbar) : null;
-            const toolbarHeight = toolbar ? toolbar.getBoundingClientRect().height
-                + parseFloat(toolbarStyles.marginTop || 0) + parseFloat(toolbarStyles.marginBottom || 0) : 0;
-            const available = shell.clientHeight - shellPad - wrapperPad - headerHeight - toolbarHeight;
-            const height = Math.max(160, Math.floor(available));
-            backlog.style.setProperty('--backlog-board-height', `${height}px`);
-            board.style.height = `${height}px`;
-            board.style.maxHeight = `${height}px`;
-        }
-
         function setActivePage(page, options = {}) {
             const fromSection = SECTION_TO_PAGE[page];
             const resolved = PAGE_IDS[page] ? page : (fromSection || 'calendar');
@@ -7060,7 +6905,8 @@
                 || resolved === 'svc_planning'
                 || resolved === 'svc_call'
                 || resolved === 'svc_restaurants'
-                || resolved === 'svc_recipes';
+                || resolved === 'svc_recipes'
+                || resolved === 'backlog';
             const chatWrap = document.getElementById('chatBtnWrap');
             if (chatWrap) chatWrap.style.display = hideChatOnPage ? 'none' : '';
             if (hideChatOnPage && typeof toggleChat === 'function') {
@@ -7098,10 +6944,7 @@
             if (options.scroll !== false) {
                 scrollContainerToTop(options.behavior || 'smooth');
             }
-            syncBacklogHeight();
-            if (useSidebar && resolved === 'backlog') {
-                requestAnimationFrame(syncBacklogHeight);
-            }
+            if (resolved === 'backlog') startMovieHub();
             if (useSidebar && resolved === 'svc_planning') {
                 scheduleServiceFrameEnsure(document.getElementById('svc_planning'));
             }
@@ -7289,7 +7132,6 @@
                     return;
                 }
                 setLayoutMode('sidebar', { persist: false });
-                syncBacklogHeight();
             });
 
             const shell = document.querySelector('.content-shell');
@@ -8649,33 +8491,17 @@
                 }
                 db = firebase.database();
                 useFirebase = true;
+                if (activeLayoutPage === 'backlog') startMovieHub();
                 
                 const applyEventsSnapshot = (snapshot) => {
                     data.events = snapshot.val() || {};
+                    movieHub?.eventsChanged();
                     lastEventsHash = JSON.stringify(data.events || {});
                     renderCalendar();
                     renderUpcomingEvents();
                     if (selectedDate) renderPanelContent();
                 };
                 db.ref('events').on('value', applyEventsSnapshot);
-
-                const applyBacklogSnapshot = (snapshot) => {
-                    const backlogData = snapshot.val() || { columns: [], cards: [] };
-                    // Конвертируем объекты в массивы если нужно
-                    if (backlogData.columns && !Array.isArray(backlogData.columns)) {
-                        backlogData.columns = Object.values(backlogData.columns);
-                    }
-                    if (backlogData.cards && !Array.isArray(backlogData.cards)) {
-                        backlogData.cards = Object.values(backlogData.cards);
-                    }
-                    data.backlog = {
-                        columns: backlogData.columns || [],
-                        cards: backlogData.cards || []
-                    };
-                    lastBacklogHash = JSON.stringify(data.backlog || {});
-                    renderBacklog();
-                };
-                db.ref('backlog').on('value', applyBacklogSnapshot);
 
                 const applyBeerRatingSnapshot = (snapshot) => {
                     const beerData = snapshot.val() || [];
@@ -8793,15 +8619,14 @@
                 console.log('Firebase connected!');
             } catch (e) {
                 console.error('Firebase error:', e);
+                if (activeLayoutPage === 'backlog') document.getElementById('movieHubAlert').textContent = 'Не удалось подключиться к коллекции.';
                 const savedData = localStorage.getItem('eventData');
                 if (savedData) data = JSON.parse(savedData);
                 renderCalendar();
                 renderUpcomingEvents();
-                renderBacklog();
                 renderBeerRating();
                 lastBeerRatingHash = JSON.stringify(data.beerRating || []);
                 lastEventsHash = JSON.stringify(data.events || {});
-                lastBacklogHash = JSON.stringify(data.backlog || {});
             }
         }
 
@@ -8814,14 +8639,6 @@
                     writes.push(
                         db.ref('events').set(data.events || {}).then(() => {
                             lastEventsHash = eventsHash;
-                        })
-                    );
-                }
-                const backlogHash = JSON.stringify(data.backlog || {});
-                if (backlogHash !== lastBacklogHash) {
-                    writes.push(
-                        db.ref('backlog').set(data.backlog || { columns: [], cards: [] }).then(() => {
-                            lastBacklogHash = backlogHash;
                         })
                     );
                 }
@@ -8844,7 +8661,6 @@
                 localStorage.setItem('eventData', JSON.stringify(data));
                 renderCalendar();
                 renderUpcomingEvents();
-                renderBacklog();
                 renderBeerRating();
                 return Promise.resolve();
             }
@@ -9761,8 +9577,8 @@
                                         <span class="text-xs text-white font-bold">${votes.length}</span>
                                     </button>
                                     <div class="flex-1 min-w-0">
-                                        <div class="text-white font-medium text-sm truncate" title="${movie.title}">
-                                            ${isLeader ? '👑 ' : ''}${movie.title}
+                                        <div class="text-white font-medium text-sm truncate" title="${escapeHtml(movie.title)}">
+                                            ${isLeader ? '👑 ' : ''}${escapeHtml(movie.title)}
                                         </div>
                                         <div class="text-gray-500 text-xs truncate">${movie.author}</div>
                                     </div>
@@ -9850,71 +9666,69 @@
             }
         }
 
-        function addMovie() {
-            const userName = getUserName();
+        function startMovieHub() {
+            if (movieHub) return movieHub.show();
+            if (!db || movieHubLoading) return;
+            movieHubLoading = import('./movie-hub/hub.mjs').then(({ mountMovieHub }) => {
+                const ref = db.ref('backlog');
+                movieHub = mountMovieHub(document.getElementById('movieHub'), {
+                    db,
+                    user: () => currentUser && { id: currentUser.username, name: currentUser.name, avatarUrl: currentUser.avatarUrl },
+                    events: () => data.events,
+                    subscribe(update, error) {
+                        const listener = snapshot => update(snapshot.val());
+                        ref.on('value', listener, error);
+                        return () => ref.off('value', listener);
+                    }
+                });
+                document.getElementById('movieHubAlert').textContent = '';
+            }).catch(error => {
+                console.error('Movie backlog failed to initialize', error);
+                document.getElementById('movieHubAlert').textContent = 'Не удалось открыть раздел. Попробуйте открыть его снова.';
+            }).finally(() => { movieHubLoading = null; });
+        }
+
+        async function addMovie() {
             const movieInput = document.getElementById('movieInput');
             const title = movieInput.value.trim();
-            
-            if (!title) return;
-            
-            // Check if movie already suggested for this event (case-insensitive)
-            const event = getEvent(selectedDate);
-            if (!event.movies) event.movies = {};
-            const existingMovieEntry = Object.entries(event.movies).find(([, m]) => (m.title || '').toLowerCase() === title.toLowerCase());
-            if (existingMovieEntry) {
-                // Фильм уже есть в списке - не добавляем дубликат
+            const date = selectedDate;
+            if (!title || !date || movieInput.disabled) return;
+
+            const user = { id: currentUser.username, name: getUserName() };
+            const movies = getEvent(date).movies || {};
+            if (Object.values(movies).some(movie => movie.title?.toLowerCase() === title.toLowerCase())) {
                 movieInput.value = '';
                 return;
             }
-            
-            // Check if movie exists in backlog
-            const existingCard = data.backlog.cards.find(card => 
-                card.title.toLowerCase() === title.toLowerCase()
-            );
-            
-            if (existingCard) {
-                const watchedColumn = data.backlog.columns.find(col => col.name === WATCHED_COLUMN_NAME);
-                const newColumn = data.backlog.columns.find(col => col.name === NEW_COLUMN_NAME);
-                
-                if (watchedColumn && existingCard.columnId === watchedColumn.id && newColumn) {
-                    // Move from Watched to New
-                    const nextOrder = getNextCardOrder(newColumn.id);
-                    existingCard.columnId = newColumn.id;
-                    existingCard.order = nextOrder;
-                    saveData();
+            movieInput.disabled = true;
+            const button = document.getElementById('proposeMovieButton');
+            button.disabled = true;
+            document.getElementById('proposeMovieStatus').textContent = '';
+
+            try {
+                let filmId = '';
+                if (db) {
+                    const { createBacklogStore } = await import('./movie-hub/model.mjs');
+                    const film = await createBacklogStore(db.ref('backlog')).add({ title }, user);
+                    filmId = film.id || film.duplicate || '';
                 }
-            } else {
-                // Add movie to backlog in "New" column
-                const newColumn = data.backlog.columns.find(col => col.name === NEW_COLUMN_NAME);
-                if (newColumn) {
-                    const card = {
-                        id: Date.now().toString(),
-                        columnId: newColumn.id,
-                        title: title,
-                        description: '',
-                        rating: 0,
-                        author: userName,
-                        watchCount: 0,
-                        order: getNextCardOrder(newColumn.id),
-                        timestamp: Date.now()
-                    };
-                    data.backlog.cards.push(card);
+                const event = getEvent(date);
+                const proposals = event.movies ||= {};
+                if (!Object.values(proposals).some(movie =>
+                    filmId && movie.filmId === filmId || movie.title?.toLowerCase() === title.toLowerCase()
+                )) {
+                    const timestamp = Date.now();
+                    proposals[timestamp] = { title, author: user.name, votes: { [user.name]: true }, timestamp, ...(filmId ? { filmId } : {}) };
+                    setEvent(date, event);
                 }
+                if (movieInput.value.trim() === title) movieInput.value = '';
+                if (!useFirebase) renderPanelContent();
+            } catch {
+                document.getElementById('proposeMovieStatus').textContent = 'Не удалось добавить фильм. Повторите попытку.';
+            } finally {
+                movieInput.disabled = false;
+                button.disabled = false;
             }
-            
-            // Add to event movies for voting
-            const movieId = Date.now().toString();
-            event.movies[movieId] = {
-                title: title,
-                author: userName,
-                votes: { [userName]: true },
-                timestamp: Date.now()
-            };
-            
-            setEvent(selectedDate, event);
-            movieInput.value = '';
-            
-            if (!useFirebase) renderPanelContent();
         }
 
         function voteMovie(movieId) {
@@ -9987,7 +9801,7 @@
                                 <div class="text-gray-500 text-xs mt-1">
                                     👥 ${attendees.length} • 🍺 ${totalBeer}
                                 </div>
-                                ${topMovie ? `<div class="text-purple-400/70 text-xs mt-1 truncate max-w-[200px]">🎬 ${topMovie[1].title}</div>` : ''}
+                                ${topMovie ? `<div class="text-purple-400/70 text-xs mt-1 truncate max-w-[200px]">🎬 ${escapeHtml(topMovie[1].title)}</div>` : ''}
                             </div>
                             <div class="text-2xl opacity-30 group-hover:opacity-70 transition-all">🎬</div>
                         </div>
@@ -9995,1022 +9809,6 @@
                 `;
             }).join('');
             enhanceKeyboardClickableElements(container);
-        }
-
-        // Backlog Methods
-        function getCardOrderValue(card) {
-            const val = Number(card && card.order);
-            return Number.isFinite(val) ? val : null;
-        }
-        function getNextCardOrder(columnId) {
-            const cards = data.backlog.cards.filter(c => c.columnId === columnId);
-            const orders = cards.map(getCardOrderValue).filter(v => v !== null);
-            if (!orders.length) return cards.length;
-            return Math.max(...orders) + 1;
-        }
-        function defaultBacklogSort(a, b) {
-            const aLastWatch = a.watchHistory && a.watchHistory.length > 0 ? a.watchHistory[a.watchHistory.length - 1] : 0;
-            const bLastWatch = b.watchHistory && b.watchHistory.length > 0 ? b.watchHistory[b.watchHistory.length - 1] : 0;
-
-            if (aLastWatch === 0 && bLastWatch !== 0) return -1;
-            if (aLastWatch !== 0 && bLastWatch === 0) return 1;
-
-            if (aLastWatch !== 0 && bLastWatch !== 0) {
-                if (aLastWatch !== bLastWatch) {
-                    return aLastWatch - bLastWatch;
-                }
-            }
-
-            const aRating = getCardAvgRating(a);
-            const bRating = getCardAvgRating(b);
-            return bRating - aRating;
-        }
-        function sortCardsByOrder(cards) {
-            cards.sort((a, b) => {
-                const aOrder = getCardOrderValue(a);
-                const bOrder = getCardOrderValue(b);
-                if (aOrder == null && bOrder == null) return 0;
-                if (aOrder == null) return 1;
-                if (bOrder == null) return -1;
-                return aOrder - bOrder;
-            });
-        }
-        function syncColumnOrderFromDom(zone) {
-            if (!zone) return false;
-            const columnId = zone.dataset.columnId;
-            if (!columnId) return false;
-            const ids = Array.from(zone.querySelectorAll('.backlog-card')).map(el => el.dataset.cardId);
-            let changed = false;
-            ids.forEach((id, idx) => {
-                const card = data.backlog.cards.find(c => c.id === id);
-                if (!card) return;
-                if (card.columnId !== columnId) {
-                    card.columnId = columnId;
-                    changed = true;
-                }
-                if (card.order !== idx) {
-                    card.order = idx;
-                    changed = true;
-                }
-            });
-            return changed;
-        }
-        function applyWatchMove(cardId, oldColumnId, newColumnId) {
-            if (!cardId || !oldColumnId || !newColumnId || oldColumnId === newColumnId) return false;
-            const watchedColumn = data.backlog.columns.find(col => col.name === WATCHED_COLUMN_NAME);
-            if (!watchedColumn || newColumnId !== watchedColumn.id || oldColumnId === watchedColumn.id) return false;
-            const card = data.backlog.cards.find(c => c.id === cardId);
-            if (!card) return false;
-            card.watchCount = (card.watchCount || 0) + 1;
-            if (!card.watchHistory) card.watchHistory = [];
-            card.watchHistory.push(Date.now());
-            return true;
-        }
-        function renderBacklog() {
-            const board = document.getElementById('backlogBoard');
-            const columns = data.backlog.columns || [];
-            const cards = data.backlog.cards || [];
-            
-            if (columns.length === 0) {
-                columns.push(
-                    { id: Date.now().toString(), name: NEW_COLUMN_NAME },
-                    { id: (Date.now() + 1).toString(), name: BACKLOG_COLUMN_NAME },
-                    { id: (Date.now() + 2).toString(), name: WATCHED_COLUMN_NAME }
-                );
-                data.backlog.columns = columns;
-                saveData();
-            }
-            
-            board.innerHTML = columns.map(column => {
-                let columnCards = cards.filter(card => card.columnId === column.id);
-                
-                // Get column sort state
-                const sortState = columnSortState[column.id];
-                const hasOrder = columnCards.some(card => getCardOrderValue(card) !== null);
-                
-                // Sort cards: rating sort overrides manual order
-                if (sortState === 'asc' || sortState === 'desc') {
-                    columnCards.sort((a, b) => {
-                        const aRating = getCardAvgRating(a);
-                        const bRating = getCardAvgRating(b);
-                        return sortState === 'asc' ? aRating - bRating : bRating - aRating;
-                    });
-                } else if (hasOrder) {
-                    sortCardsByOrder(columnCards);
-                } else {
-                    columnCards.sort(defaultBacklogSort);
-                }
-                
-                return `
-                    <div class="backlog-column" data-column-id="${column.id}" draggable="true">
-                        <div class="column-header">
-                            <div class="flex items-center gap-2">
-                                <span class="text-gray-400 cursor-grab">⠿</span>
-                                <span class="text-white font-semibold text-sm">${column.name}</span>
-                                <span class="text-gray-500 text-xs">${columnCards.length}</span>
-                            </div>
-                            <div class="flex gap-2 items-center">
-                                <button onclick="event.stopPropagation(); toggleColumnSort('${column.id}')" class="text-gray-400 hover:text-amber-400 text-sm px-1 flex items-center gap-1" title="Сортировка по рейтингу">
-                                    ⭐${columnSortState[column.id] === 'asc' ? '↑' : columnSortState[column.id] === 'desc' ? '↓' : '↕'}
-                                </button>
-                                ${columnSortState[column.id] ? `<button onclick="event.stopPropagation(); resetColumnSort('${column.id}')" class="text-gray-500 hover:text-red-400 text-xs px-1" title="Сбросить сортировку">✕</button>` : ''}
-                                <button onclick="event.stopPropagation(); openAddCardModal('${column.id}')" class="text-amber-400 hover:text-amber-300 text-lg px-1">➕</button>
-                                <button onclick="event.stopPropagation(); openEditColumnModal('${column.id}')" class="text-gray-400 hover:text-white text-lg px-1">⋮</button>
-                            </div>
-                        </div>
-                        <div class="column-cards" data-column-id="${column.id}">
-                            ${columnCards.map(card => {
-                                const avg = getCardAvgRating(card);
-                                const ratingsCount = getCardRatingsCount(card);
-                                const ratingClass = avg >= 7 ? 'rating-high' : avg >= 5 ? 'rating-medium' : 'rating-low';
-                                const ratingsLine = buildCardRatingsLine(card, 2);
-                                const avgText = avg ? String(Math.round(avg * 10) / 10).replace(/\.0$/, '') : '';
-                                return `
-                                    <div class="backlog-card relative" data-card-id="${card.id}" draggable="true" onclick="openEditCardModal('${card.id}')">
-                                        <button onclick="event.stopPropagation(); addMovieFromBacklog('${card.id}')" 
-                                            class="absolute top-1 right-1 w-6 h-6 bg-purple-600 hover:bg-purple-500 rounded text-white text-xs flex items-center justify-center transition-all hover:scale-110" 
-                                            title="Добавить в Предложить фильм">
-                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <rect x="3" y="4" width="18" height="18" rx="2" stroke-width="2"/>
-                                                <path d="M3 10h18M8 2v4M16 2v4" stroke-width="2" stroke-linecap="round"/>
-                                            </svg>
-                                        </button>
-                                        <div class="text-white font-medium text-sm mb-1 pr-7">${card.title}</div>
-                                        ${card.description ? `<div class="text-gray-400 text-xs mb-2">${card.description}</div>` : ''}
-
-                                        ${ratingsCount > 0 ? `
-                                            <div class="text-xs text-gray-400 mb-2 truncate" title="${ratingsLine.full}">
-                                                ${ratingsLine.short}
-                                            </div>
-                                        ` : ''}
-
-                                        <div class="flex items-center gap-2 flex-wrap">
-                                            <div class="text-gray-500 text-xs">${card.author}</div>
-                                            ${ratingsCount > 0 ? `<span class="rating-badge ${ratingClass}">⭐ ${avgText}${ratingsCount > 1 ? ` (${ratingsCount})` : ''}</span>` : ''}
-                                            ${card.watchCount > 0 ? `<span class="watch-count">👁 ${card.watchCount}</span>` : ''}
-                                            ${Object.keys(card.reviews || {}).length > 0 ? `<span class="review-count">💬 ${Object.keys(card.reviews || {}).length}</span>` : ''}
-                                        </div>
-                                    </div>
-                                `;
-                            }).join('') || '<div class="text-gray-600 text-xs text-center py-4">Пусто</div>'}
-                        </div>
-                    </div>
-                `;
-            }).join('') + `
-                <div class="add-column-btn" onclick="openAddColumnModal()">
-                    <span class="text-xl">+</span>
-                    <span>Добавить колонку</span>
-                </div>
-            `;
-            
-            enhanceKeyboardClickableElements(board);
-            setupBacklogDragDrop();
-            syncBacklogHeight();
-        }
-
-        function setupBacklogDragDrop() {
-            const board = document.getElementById('backlogBoard');
-            if (!board) return;
-            board.cancelDragScroll?.();
-            const dragListeners = new AbortController();
-            let edgeFrame = 0;
-            let edgeX = 0, edgeY = 0, edgeTime = 0;
-            let draggedCard = null;
-            let draggedColumn = null;
-            let draggedCardStartColumnId = null;
-            let draggedCardStartIndex = -1;
-            let draggedCardDropped = false;
-            let touchDrag = null;
-            let touchRaf = 0;
-            let touchLongPressTimer = 0;
-
-            const stopEdgeScroll = () => { cancelAnimationFrame(edgeFrame); edgeFrame = 0; edgeTime = 0; };
-            board.cancelDragScroll = () => {
-                stopEdgeScroll(); dragListeners.abort(); clearTimeout(touchLongPressTimer);
-                cancelAnimationFrame(touchRaf); touchDrag?.ghost?.remove();
-                document.body.classList.remove('backlog-touch-dragging');
-            };
-            const moveAtPoint = (x, y) => {
-                const hit = document.elementFromPoint(x, y);
-                const column = hit?.closest('.backlog-column');
-                const zone = hit?.closest('.column-cards') || column?.querySelector('.column-cards');
-                if (!zone || !board.contains(zone)) return;
-                if (touchDrag?.active) {
-                    touchDrag.currentZone?.parentElement.classList.remove('drag-over');
-                    touchDrag.currentZone = zone; zone.parentElement.classList.add('drag-over');
-                    const next = getDragAfterCard(zone, y);
-                    if (next) zone.insertBefore(touchDrag.card, next); else zone.appendChild(touchDrag.card);
-                    autoScrollZone(zone, y);
-                } else if (draggedCard) reorderCardInZone(zone, y);
-            };
-            const edgeTick = now => {
-                edgeFrame = 0;
-                if (!draggedCard && !draggedColumn && !touchDrag?.active) return;
-                const rect = board.getBoundingClientRect();
-                const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
-                const threshold = Math.min(64, (right - left) / 4);
-                const speed = edgeX < left + threshold ? -Math.min(1, (left + threshold - edgeX) / threshold)
-                    : edgeX > right - threshold ? Math.min(1, (edgeX - right + threshold) / threshold) : 0;
-                const elapsed = edgeTime ? Math.min(32, now - edgeTime) : 16;
-                edgeTime = now;
-                if (edgeY >= rect.top && edgeY <= rect.bottom && speed) {
-                    board.scrollLeft += speed * 680 * elapsed / 1000;
-                    moveAtPoint(Math.max(left + 1, Math.min(right - 1, edgeX)), edgeY);
-                }
-                edgeFrame = requestAnimationFrame(edgeTick);
-            };
-            const trackEdge = (x, y) => {
-                edgeX = x; edgeY = y;
-                if (!edgeFrame) edgeFrame = requestAnimationFrame(edgeTick);
-            };
-            board.addEventListener('dragover', e => {
-                if (!draggedCard && !draggedColumn) return;
-                e.preventDefault(); trackEdge(e.clientX, e.clientY);
-            }, { signal: dragListeners.signal });
-            board.addEventListener('drop', e => {
-                stopEdgeScroll();
-                if (!draggedCard || draggedCardDropped) return;
-                const zone = e.target.closest('.backlog-column')?.querySelector('.column-cards');
-                if (!zone) return;
-                e.preventDefault(); draggedCardDropped = true;
-                finalizeCardDrop(zone);
-            }, { signal: dragListeners.signal });
-            board.addEventListener('dragend', stopEdgeScroll, { signal: dragListeners.signal });
-            window.addEventListener('blur', stopEdgeScroll, { signal: dragListeners.signal });
-
-            const getDragAfterCard = (zone, y) => {
-                const cards = Array.from(zone.querySelectorAll('.backlog-card:not(.dragging)'));
-                return cards.reduce((closest, child) => {
-                    const box = child.getBoundingClientRect();
-                    const offset = y - box.top - box.height / 2;
-                    if (offset < 0 && offset > closest.offset) {
-                        return { offset, element: child };
-                    }
-                    return closest;
-                }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
-            };
-            const autoScrollZone = (zone, clientY) => {
-                if (!zone) return;
-                const rect = zone.getBoundingClientRect();
-                const threshold = 60;
-                const maxSpeed = 18;
-                let delta = 0;
-                if (clientY < rect.top + threshold) {
-                    const dist = Math.max(0, rect.top + threshold - clientY);
-                    delta = -Math.min(maxSpeed, Math.ceil(dist / 3));
-                } else if (clientY > rect.bottom - threshold) {
-                    const dist = Math.max(0, clientY - (rect.bottom - threshold));
-                    delta = Math.min(maxSpeed, Math.ceil(dist / 3));
-                }
-                if (delta !== 0) {
-                    zone.scrollTop += delta;
-                }
-            };
-            const reorderCardInZone = (zone, clientY) => {
-                if (!draggedCard || !zone) return;
-                autoScrollZone(zone, clientY);
-                const afterElement = getDragAfterCard(zone, clientY);
-                if (!afterElement) {
-                    zone.appendChild(draggedCard);
-                } else if (afterElement !== draggedCard) {
-                    zone.insertBefore(draggedCard, afterElement);
-                }
-            };
-            const finalizeCardDrop = (zone) => {
-                if (!draggedCard || !zone) return;
-                const newColumnId = zone.dataset.columnId;
-                const oldColumnId = draggedCardStartColumnId;
-
-                if (draggedCard.parentElement !== zone) {
-                    zone.appendChild(draggedCard);
-                }
-
-                const watchChanged = applyWatchMove(draggedCard.dataset.cardId, oldColumnId, newColumnId);
-                let changed = syncColumnOrderFromDom(zone);
-
-                if (oldColumnId && oldColumnId !== newColumnId) {
-                    const oldZone = document.querySelector(`.column-cards[data-column-id="${oldColumnId}"]`);
-                    if (oldZone) {
-                        changed = syncColumnOrderFromDom(oldZone) || changed;
-                    }
-                }
-
-                if (watchChanged || changed) {
-                    saveData();
-                }
-            };
-            
-            // Card drag
-            document.querySelectorAll('.backlog-card').forEach(card => {
-                card.addEventListener('dragstart', (e) => {
-                    draggedCard = card;
-                    draggedCardDropped = false;
-                    const startZone = card.closest('.column-cards');
-                    draggedCardStartColumnId = startZone ? startZone.dataset.columnId : null;
-                    if (startZone) {
-                        const siblings = Array.from(startZone.querySelectorAll('.backlog-card'));
-                        draggedCardStartIndex = siblings.indexOf(card);
-                    } else {
-                        draggedCardStartIndex = -1;
-                    }
-                    card.classList.add('dragging');
-                    e.stopPropagation();
-                });
-                
-                card.addEventListener('dragend', () => {
-                    card.classList.remove('dragging');
-                    if (!draggedCardDropped && draggedCardStartColumnId) {
-                        const zone = document.querySelector(`.column-cards[data-column-id="${draggedCardStartColumnId}"]`);
-                        if (zone) {
-                            const cards = Array.from(zone.querySelectorAll('.backlog-card'));
-                            const ref = cards[draggedCardStartIndex] || null;
-                            if (ref) {
-                                zone.insertBefore(card, ref);
-                            } else {
-                                zone.appendChild(card);
-                            }
-                        }
-                    }
-                    draggedCard = null;
-                    draggedCardStartColumnId = null;
-                    draggedCardStartIndex = -1;
-                    draggedCardDropped = false;
-                });
-
-                card.addEventListener('click', (e) => {
-                    if (card.dataset.touchDrag === '1') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        card.dataset.touchDrag = '';
-                    }
-                }, true);
-
-                card.addEventListener('touchstart', (e) => {
-                    if (e.touches.length !== 1) return;
-                    const touch = e.touches[0];
-                    const rect = card.getBoundingClientRect();
-                    const startZone = card.closest('.column-cards');
-                    const startColumnId = startZone ? startZone.dataset.columnId : null;
-                    const startIndex = startZone ? Array.from(startZone.querySelectorAll('.backlog-card')).indexOf(card) : -1;
-                    touchDrag = {
-                        card,
-                        ghost: null,
-                        offsetX: touch.clientX - rect.left,
-                        offsetY: touch.clientY - rect.top,
-                        currentZone: null,
-                        startColumnId,
-                        startIndex,
-                        moved: false,
-                        lastX: touch.clientX,
-                        lastY: touch.clientY,
-                        active: false
-                    };
-                    if (touchLongPressTimer) clearTimeout(touchLongPressTimer);
-                    touchLongPressTimer = setTimeout(() => {
-                        if (!touchDrag || touchDrag.card !== card) return;
-                        if (touchDrag.moved) return;
-                        touchDrag.active = true;
-                        trackEdge(touchDrag.lastX, touchDrag.lastY);
-                        card.classList.add('dragging');
-                        document.body.classList.add('backlog-touch-dragging');
-                    }, 260);
-                }, { passive: true });
-
-                card.addEventListener('touchmove', (e) => {
-                    if (!touchDrag || touchDrag.card !== card) return;
-                    if (e.touches.length !== 1) return;
-                    const touch = e.touches[0];
-                    const dx = Math.abs(touch.clientX - touchDrag.lastX);
-                    const dy = Math.abs(touch.clientY - touchDrag.lastY);
-                    if (!touchDrag.active && (dx > 6 || dy > 6)) {
-                        if (touchLongPressTimer) {
-                            clearTimeout(touchLongPressTimer);
-                            touchLongPressTimer = 0;
-                        }
-                        touchDrag.moved = true;
-                        return;
-                    }
-
-                    if (!touchDrag.active) return;
-
-                    touchDrag.lastX = touch.clientX;
-                    touchDrag.lastY = touch.clientY;
-                    trackEdge(touch.clientX, touch.clientY);
-                    if (!touchRaf) {
-                        touchRaf = requestAnimationFrame(() => {
-                            touchRaf = 0;
-                            if (!touchDrag || touchDrag.card !== card || !touchDrag.active) return;
-                            const x = touchDrag.lastX;
-                            const y = touchDrag.lastY;
-
-                            if (!touchDrag.ghost) {
-                                const ghost = card.cloneNode(true);
-                                ghost.classList.add('backlog-drag-ghost');
-                                ghost.style.width = `${card.getBoundingClientRect().width}px`;
-                                ghost.style.height = `${card.getBoundingClientRect().height}px`;
-                                ghost.style.left = '0px';
-                                ghost.style.top = '0px';
-                                document.body.appendChild(ghost);
-                                touchDrag.ghost = ghost;
-                            }
-
-                            card.dataset.touchDrag = '1';
-                            if (touchDrag.ghost) {
-                                touchDrag.ghost.style.transform = `translate3d(${x - touchDrag.offsetX}px, ${y - touchDrag.offsetY}px, 0)`;
-                            }
-
-                            const el = document.elementFromPoint(x, y);
-                            const zone = el ? el.closest('.column-cards') : null;
-                            if (zone !== touchDrag.currentZone) {
-                                if (touchDrag.currentZone) {
-                                    touchDrag.currentZone.parentElement.classList.remove('drag-over');
-                                }
-                                if (zone) zone.parentElement.classList.add('drag-over');
-                                touchDrag.currentZone = zone;
-                            }
-                            if (zone) {
-                                autoScrollZone(zone, y);
-                                const targetCard = el ? el.closest('.backlog-card') : null;
-                                if (targetCard && targetCard !== card) {
-                                    const rect = targetCard.getBoundingClientRect();
-                                    const before = y < rect.top + rect.height / 2;
-                                    if (before) {
-                                        zone.insertBefore(card, targetCard);
-                                    } else {
-                                        zone.insertBefore(card, targetCard.nextSibling);
-                                    }
-                                } else if (!targetCard) {
-                                    zone.appendChild(card);
-                                }
-                            }
-                        });
-                    }
-                    e.preventDefault();
-                }, { passive: false });
-
-                const endTouchDrag = (e) => {
-                    if (!touchDrag || touchDrag.card !== card) return;
-                    stopEdgeScroll();
-                    if (touchRaf) {
-                        cancelAnimationFrame(touchRaf);
-                        touchRaf = 0;
-                    }
-                    if (touchLongPressTimer) {
-                        clearTimeout(touchLongPressTimer);
-                        touchLongPressTimer = 0;
-                    }
-                    if (touchDrag.ghost) touchDrag.ghost.remove();
-                    if (touchDrag.currentZone) {
-                        touchDrag.currentZone.parentElement.classList.remove('drag-over');
-                    }
-
-                    if (e.type !== 'touchcancel' && touchDrag.active && touchDrag.currentZone) {
-                        const cardId = card.dataset.cardId;
-                        const newColumnId = touchDrag.currentZone.dataset.columnId;
-                        const oldColumnId = touchDrag.startColumnId;
-                        const watchChanged = applyWatchMove(cardId, oldColumnId, newColumnId);
-                        let changed = syncColumnOrderFromDom(touchDrag.currentZone);
-                        if (oldColumnId && oldColumnId !== newColumnId) {
-                            const oldZone = document.querySelector(`.column-cards[data-column-id="${oldColumnId}"]`);
-                            if (oldZone) {
-                                changed = syncColumnOrderFromDom(oldZone) || changed;
-                            }
-                        }
-                        if (watchChanged || changed) {
-                            saveData();
-                        }
-                        e.preventDefault();
-                    } else if (touchDrag.active && touchDrag.startColumnId) {
-                        const zone = document.querySelector(`.column-cards[data-column-id="${touchDrag.startColumnId}"]`);
-                        if (zone) {
-                            const cards = Array.from(zone.querySelectorAll('.backlog-card'));
-                            const ref = cards[touchDrag.startIndex] || null;
-                            if (ref) {
-                                zone.insertBefore(card, ref);
-                            } else {
-                                zone.appendChild(card);
-                            }
-                        }
-                    }
-
-                    card.classList.remove('dragging');
-                    document.body.classList.remove('backlog-touch-dragging');
-                    touchDrag = null;
-                };
-
-                card.addEventListener('touchend', endTouchDrag);
-                card.addEventListener('touchcancel', endTouchDrag);
-            });
-            
-            // Column drag
-            document.querySelectorAll('.backlog-column').forEach(column => {
-                column.addEventListener('dragstart', (e) => {
-                    if (e.target.classList.contains('backlog-card')) return;
-                    draggedColumn = column;
-                    column.classList.add('column-dragging');
-                });
-                
-                column.addEventListener('dragend', () => {
-                    column.classList.remove('column-dragging');
-                    draggedColumn = null;
-                });
-                
-                column.addEventListener('dragover', (e) => {
-                    e.preventDefault();
-                    if (draggedColumn && draggedColumn !== column) {
-                        column.classList.add('drag-over');
-                    }
-                });
-                
-                column.addEventListener('dragleave', () => {
-                    column.classList.remove('drag-over');
-                });
-                
-                column.addEventListener('drop', (e) => {
-                    e.preventDefault();
-                    column.classList.remove('drag-over');
-                    
-                    if (draggedColumn && draggedColumn !== column) {
-                        const board = document.getElementById('backlogBoard');
-                        const columns = Array.from(board.querySelectorAll('.backlog-column'));
-                        const draggedIndex = columns.indexOf(draggedColumn);
-                        const targetIndex = columns.indexOf(column);
-                        
-                        if (draggedIndex < targetIndex) {
-                            column.after(draggedColumn);
-                        } else {
-                            column.before(draggedColumn);
-                        }
-                        
-                        const newOrder = Array.from(board.querySelectorAll('.backlog-column')).map(col => col.dataset.columnId);
-                        data.backlog.columns = newOrder.map(id => data.backlog.columns.find(c => c.id === id));
-                        saveData();
-                    }
-                });
-            });
-            
-            // Card drop zones
-            document.querySelectorAll('.column-cards').forEach(zone => {
-                zone.addEventListener('dragover', (e) => {
-                    e.preventDefault();
-                    if (draggedCard) {
-                        zone.parentElement.classList.add('drag-over');
-                        reorderCardInZone(zone, e.clientY);
-                    }
-                });
-                
-                zone.addEventListener('dragleave', () => {
-                    zone.parentElement.classList.remove('drag-over');
-                });
-                
-                zone.addEventListener('drop', (e) => {
-                    e.preventDefault();
-                    zone.parentElement.classList.remove('drag-over');
-                    
-                    if (!draggedCard) return;
-                    draggedCardDropped = true;
-                    finalizeCardDrop(zone);
-                });
-            });
-        }
-
-        // Column Sort Functions
-        function toggleColumnSort(columnId) {
-            const currentState = columnSortState[columnId];
-            if (!currentState) {
-                columnSortState[columnId] = 'desc'; // По умолчанию от высокого к низкому
-            } else if (currentState === 'desc') {
-                columnSortState[columnId] = 'asc';
-            } else {
-                columnSortState[columnId] = 'desc';
-            }
-            renderBacklog();
-        }
-        
-        function resetColumnSort(columnId) {
-            delete columnSortState[columnId];
-            renderBacklog();
-        }
-
-        // Column Modals
-        function openAddColumnModal() {
-            document.getElementById('addColumnModal').classList.remove('hidden');
-            document.getElementById('addColumnModal').classList.add('flex');
-            document.getElementById('columnNameInput').value = '';
-            document.getElementById('columnNameInput').focus();
-        }
-
-        function closeAddColumnModal() {
-            document.getElementById('addColumnModal').classList.add('hidden');
-            document.getElementById('addColumnModal').classList.remove('flex');
-        }
-
-        function createColumn() {
-            const name = document.getElementById('columnNameInput').value.trim();
-            if (!name) return;
-            
-            const column = {
-                id: Date.now().toString(),
-                name: name
-            };
-            
-            data.backlog.columns.push(column);
-            saveData();
-            closeAddColumnModal();
-        }
-
-        function openEditColumnModal(columnId) {
-            editingColumnId = columnId;
-            const column = data.backlog.columns.find(c => c.id === columnId);
-            if (column) {
-                document.getElementById('editColumnNameInput').value = column.name;
-                document.getElementById('editColumnModal').classList.remove('hidden');
-                document.getElementById('editColumnModal').classList.add('flex');
-                document.getElementById('editColumnNameInput').focus();
-            }
-        }
-
-        function closeEditColumnModal() {
-            document.getElementById('editColumnModal').classList.add('hidden');
-            document.getElementById('editColumnModal').classList.remove('flex');
-            editingColumnId = null;
-        }
-
-        function saveColumnEdit() {
-            const name = document.getElementById('editColumnNameInput').value.trim();
-            if (!name || !editingColumnId) return;
-            
-            const column = data.backlog.columns.find(c => c.id === editingColumnId);
-            if (column) {
-                column.name = name;
-                saveData();
-                closeEditColumnModal();
-            }
-        }
-
-        function deleteColumn() {
-            if (!editingColumnId) return;
-            
-            const cardsInColumn = data.backlog.cards.filter(c => c.columnId === editingColumnId);
-            if (cardsInColumn.length > 0) {
-                if (!confirm(`В колонке ${cardsInColumn.length} карточек. Удалить колонку вместе с карточками?`)) {
-                    return;
-                }
-            }
-            
-            data.backlog.columns = data.backlog.columns.filter(c => c.id !== editingColumnId);
-            data.backlog.cards = data.backlog.cards.filter(c => c.columnId !== editingColumnId);
-            saveData();
-            closeEditColumnModal();
-        }
-
-        // Card Modals
-        function openAddCardModal(columnId) {
-            currentColumnId = columnId;
-            document.getElementById('cardTitleInput').value = '';
-            document.getElementById('cardDescInput').value = '';
-            document.getElementById('cardRatingInput').value = '';
-            document.getElementById('addCardModal').classList.remove('hidden');
-            document.getElementById('addCardModal').classList.add('flex');
-            document.getElementById('cardTitleInput').focus();
-        }
-
-        function closeAddCardModal() {
-            document.getElementById('addCardModal').classList.add('hidden');
-            document.getElementById('addCardModal').classList.remove('flex');
-            currentColumnId = null;
-        }
-
-        function createCard() {
-            const title = document.getElementById('cardTitleInput').value.trim();
-            const description = document.getElementById('cardDescInput').value.trim();
-            const rating = parseFloat(document.getElementById('cardRatingInput').value) || 0;
-            const userName = getUserName();
-            
-            if (!title) {
-                alert('Введите название фильма!');
-                return;
-            }
-            
-            // Check if movie exists in Watched
-            const existingCard = data.backlog.cards.find(card => 
-                card.title.toLowerCase() === title.toLowerCase()
-            );
-            
-            if (existingCard) {
-                const watchedColumn = data.backlog.columns.find(col => col.name === WATCHED_COLUMN_NAME);
-                const newColumn = data.backlog.columns.find(col => col.name === NEW_COLUMN_NAME);
-                
-                if (watchedColumn && existingCard.columnId === watchedColumn.id && newColumn) {
-                    const nextOrder = getNextCardOrder(newColumn.id);
-                    existingCard.columnId = newColumn.id;
-                    existingCard.order = nextOrder;
-                    saveData();
-                    closeAddCardModal();
-                    return;
-                }
-            }
-            
-            const card = {
-                id: Date.now().toString(),
-                columnId: currentColumnId,
-                title: title,
-                description: description,
-                // Per-user ratings (each user can rate). Keep legacy `rating` as avg for sorting/badges.
-                ratings: rating > 0 ? { [userName]: rating } : {},
-                rating: rating > 0 ? rating : 0,
-                author: userName,
-                watchCount: 0,
-                order: getNextCardOrder(currentColumnId),
-                timestamp: Date.now()
-            };
-            
-            data.backlog.cards.push(card);
-            saveData();
-            closeAddCardModal();
-        }
-
-        function openEditCardModal(cardId) {
-            editingCardId = cardId;
-            const card = data.backlog.cards.find(c => c.id === cardId);
-            if (card) {
-                const userName = getUserName();
-                const myRating = (card.ratings && card.ratings[userName] != null)
-                    ? card.ratings[userName]
-                    : ((card.author === userName) ? (parseFloat(card.rating) || '') : '');
-
-                document.getElementById('editCardTitleInput').value = card.title;
-                document.getElementById('editCardDescInput').value = card.description || '';
-                // This field now represents *my* rating for this movie.
-                document.getElementById('editCardRatingInput').value = (myRating === 0 ? '' : (myRating ?? ''));
-                
-                // Load watch history
-                renderWatchHistory(card);
-
-                // Load ratings summary
-                renderCardRatings(card);
-                
-                // Load reviews
-                renderCardReviews(card);
-                
-                document.getElementById('editCardModal').classList.remove('hidden');
-                document.getElementById('editCardModal').classList.add('flex');
-            }
-        }
-        
-        function renderWatchHistory(card) {
-            const watchHistory = card.watchHistory || [];
-            const watchHistorySection = document.getElementById('watchHistorySection');
-            const watchHistoryList = document.getElementById('watchHistoryList');
-            
-            if (watchHistory.length === 0) {
-                watchHistorySection.classList.add('hidden');
-                return;
-            }
-            
-            watchHistorySection.classList.remove('hidden');
-            watchHistoryList.innerHTML = watchHistory.map((timestamp, index) => {
-                const date = new Date(timestamp);
-                return `
-                    <div class="flex items-center gap-2 text-xs">
-                        <span class="text-green-400 font-bold">${index + 1}.</span>
-                        <span class="text-gray-300">${date.toLocaleDateString('ru-RU', { 
-                            day: 'numeric', 
-                            month: 'long', 
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit'
-                        })}</span>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        function renderCardRatings(card) {
-            const avgEl = document.getElementById('cardAvgRating');
-            const cntEl = document.getElementById('cardRatingsCount');
-            const listEl = document.getElementById('cardRatingsList');
-            if (!avgEl || !cntEl || !listEl) return;
-
-            // Ensure ratings object exists and seed legacy rating if needed
-            if (!card.ratings || typeof card.ratings !== 'object') card.ratings = {};
-            const legacy = parseFloat(card.rating) || 0;
-            if (legacy > 0 && card.author && card.ratings[card.author] == null) {
-                card.ratings[card.author] = legacy;
-            }
-
-            const entries = Object.entries(card.ratings || {})
-                .map(([n, r]) => [n, parseFloat(r) || 0])
-                .filter(([, r]) => r > 0);
-            entries.sort((a, b) => collator.compare(a[0], b[0]));
-
-            const avg = entries.length ? (entries.reduce((s, [, r]) => s + r, 0) / entries.length) : 0;
-            avgEl.textContent = avg ? String(Math.round(avg * 10) / 10).replace(/\.0$/, '') : '—';
-            cntEl.textContent = String(entries.length);
-
-            if (!entries.length) {
-                listEl.innerHTML = '<div class="text-gray-500 italic">Пока нет оценок…</div>';
-                return;
-            }
-
-            listEl.innerHTML = entries.map(([name, rating]) => {
-                const rr = String(Math.round(rating * 10) / 10).replace(/\.0$/, '');
-                return `<div class="flex items-center justify-between gap-2"><span class="text-gray-300 truncate">${name}</span><span class="text-amber-300 font-bold">${rr}</span></div>`;
-            }).join('');
-        }
-        
-        function renderCardReviews(card) {
-            const userName = getUserName();
-            const reviews = card.reviews || {};
-            const reviewsList = document.getElementById('cardReviewsList');
-            const reviewInputSection = document.getElementById('reviewInputSection');
-            const reviewInput = document.getElementById('cardReviewInput');
-            const deleteReviewBtn = document.getElementById('deleteReviewBtn');
-            const userHasReview = reviews[userName] !== undefined;
-            
-            // Show existing reviews
-            if (Object.keys(reviews).length === 0) {
-                reviewsList.innerHTML = '<p class="text-gray-500 text-xs italic">Пока нет отзывов...</p>';
-            } else {
-                reviewsList.innerHTML = Object.entries(reviews).map(([author, review]) => `
-                    <div class="bg-gray-800/50 rounded-lg p-2 border border-gray-700/50 relative">
-                        <div class="flex justify-between items-start mb-1">
-                            <span class="text-blue-400 text-xs font-semibold">${author}</span>
-                            <div class="flex items-center gap-2">
-                                <span class="text-gray-600 text-xs">${new Date(review.timestamp).toLocaleDateString('ru-RU')}</span>
-                                ${author === userName ? `<button onclick="editReview()" class="text-gray-400 hover:text-blue-400 transition" title="Редактировать">✏️</button>` : ''}
-                            </div>
-                        </div>
-                        <p class="text-gray-300 text-xs">${review.text}</p>
-                    </div>
-                `).join('');
-            }
-            
-            // Get outside delete button
-            const deleteReviewBtnOutside = document.getElementById('deleteReviewBtnOutside');
-            
-            // Hide input section if user already has a review
-            if (userHasReview) {
-                reviewInputSection.classList.add('hidden');
-                deleteReviewBtn.classList.add('hidden');
-                deleteReviewBtnOutside.classList.remove('hidden');
-            } else {
-                reviewInputSection.classList.remove('hidden');
-                deleteReviewBtn.classList.add('hidden');
-                deleteReviewBtnOutside.classList.add('hidden');
-            }
-            // Always clear input after render
-            reviewInput.value = '';
-        }
-        
-        function editReview() {
-            const userName = getUserName();
-            const card = data.backlog.cards.find(c => c.id === editingCardId);
-            if (!card || !card.reviews || !card.reviews[userName]) return;
-            
-            const reviewInputSection = document.getElementById('reviewInputSection');
-            const reviewInput = document.getElementById('cardReviewInput');
-            const deleteReviewBtn = document.getElementById('deleteReviewBtn');
-            const deleteReviewBtnOutside = document.getElementById('deleteReviewBtnOutside');
-            
-            // Show input section and fill with current review text
-            reviewInputSection.classList.remove('hidden');
-            reviewInput.value = card.reviews[userName].text;
-            deleteReviewBtn.classList.remove('hidden');
-            deleteReviewBtnOutside.classList.add('hidden');
-            reviewInput.focus();
-        }
-        
-        function saveCardReview() {
-            if (!editingCardId) return;
-            const userName = getUserName();
-            const reviewInput = document.getElementById('cardReviewInput');
-            const reviewText = reviewInput.value.trim();
-            
-            if (!reviewText) {
-                alert('Введите текст отзыва!');
-                return;
-            }
-            
-            const card = data.backlog.cards.find(c => c.id === editingCardId);
-            if (card) {
-                if (!card.reviews) card.reviews = {};
-                card.reviews[userName] = {
-                    text: reviewText,
-                    timestamp: Date.now()
-                };
-                saveData();
-                renderCardReviews(card);
-                reviewInput.value = '';
-            }
-        }
-        
-        function deleteCardReview() {
-            if (!editingCardId) return;
-            const userName = getUserName();
-            
-            if (!confirm('Удалить ваш отзыв?')) return;
-            
-            const card = data.backlog.cards.find(c => c.id === editingCardId);
-            if (card && card.reviews && card.reviews[userName]) {
-                delete card.reviews[userName];
-                saveData();
-                renderCardReviews(card);
-            }
-        }
-
-        function closeEditCardModal() {
-            document.getElementById('editCardModal').classList.add('hidden');
-            document.getElementById('editCardModal').classList.remove('flex');
-            editingCardId = null;
-        }
-
-        function saveCardEdit() {
-            const title = document.getElementById('editCardTitleInput').value.trim();
-            const description = document.getElementById('editCardDescInput').value.trim();
-            const myRating = parseFloat(document.getElementById('editCardRatingInput').value) || 0;
-            const userName = getUserName();
-            
-            if (!title || !editingCardId) return;
-            
-            const card = data.backlog.cards.find(c => c.id === editingCardId);
-            if (card) {
-                card.title = title;
-                card.description = description;
-
-                // Ensure per-user ratings object exists
-                if (!card.ratings || typeof card.ratings !== 'object') card.ratings = {};
-
-                // Seed legacy rating into per-user ratings once (keeps old data)
-                const legacy = parseFloat(card.rating) || 0;
-                if (legacy > 0 && card.author && card.ratings[card.author] == null) {
-                    card.ratings[card.author] = legacy;
-                }
-
-                // Set/remove my rating
-                if (myRating > 0) {
-                    card.ratings[userName] = myRating;
-                } else {
-                    delete card.ratings[userName];
-                }
-
-                // Recalculate avg rating (kept in legacy `card.rating` for sorting/badges)
-                const vals = Object.values(card.ratings || {}).map(v => parseFloat(v) || 0).filter(v => v > 0);
-                const avg = vals.length ? (vals.reduce((s, v) => s + v, 0) / vals.length) : 0;
-                card.rating = avg ? Math.round(avg * 10) / 10 : 0;
-
-                saveData();
-                closeEditCardModal();
-            }
-        }
-
-        function deleteCard() {
-            if (!editingCardId) return;
-            
-            if (confirm('Удалить этот фильм?')) {
-                data.backlog.cards = data.backlog.cards.filter(c => c.id !== editingCardId);
-                saveData();
-                closeEditCardModal();
-            }
-        }
-
-        // Add movie from backlog to selected date's movie suggestions
-        function addMovieFromBacklog(cardId) {
-            const card = data.backlog.cards.find(c => c.id === cardId);
-            if (!card) return;
-            
-            // Check if date is selected
-            if (!selectedDate) {
-                alert('Сначала выберите дату в календаре!');
-                return;
-            }
-            
-            const userName = getUserName();
-            const title = card.title;
-            
-            // Check if movie already exists in the event's movie list
-            const event = getEvent(selectedDate);
-            if (!event.movies) event.movies = {};
-            
-            const existingMovieEntry = Object.entries(event.movies).find(([, m]) => (m.title || '').toLowerCase() === title.toLowerCase());
-            if (existingMovieEntry) {
-                alert('Этот фильм уже добавлен в список предложений!');
-                return;
-            }
-            
-            // Add movie to event
-            const movieId = Date.now().toString();
-            event.movies[movieId] = {
-                title: title,
-                author: userName,
-                votes: { [userName]: true },
-                timestamp: Date.now()
-            };
-            
-            setEvent(selectedDate, event);
-            
-            // Show confirmation
-            alert(`Фильм "${title}" добавлен в предложения для ${formatDateDisplay(selectedDate)}`);
         }
 
         // -----------------------------
@@ -12978,11 +11776,8 @@
 
         // Keyboard handlers
         document.addEventListener('keydown', (e) => {
+            if (e.target.closest?.('.movie-dialog')) return;
             if (e.key === 'Escape') {
-                closeAddColumnModal();
-                closeEditColumnModal();
-                closeAddCardModal();
-                closeEditCardModal();
                 closeAddBeerModal();
                 closeRateBeerModal();
                 closeEditBeerModal();
@@ -12993,20 +11788,16 @@
                 if (chatOpen) toggleChat(false);
             }
             if (e.key === 'Enter') {
-                if (document.getElementById('addColumnModal').classList.contains('flex')) createColumn();
-                if (document.getElementById('editColumnModal').classList.contains('flex')) saveColumnEdit();
-                if (document.getElementById('addCardModal').classList.contains('flex')) createCard();
-                if (document.getElementById('editCardModal').classList.contains('flex')) saveCardEdit();
+
+
+
+
                 if (document.getElementById('addBeerModal').classList.contains('flex')) addBeer();
                 if (document.getElementById('editBeerModal').classList.contains('flex')) saveBeerEdit();
             }
         });
 
         const MODAL_CLOSE_HANDLERS = {
-            addColumnModal: closeAddColumnModal,
-            editColumnModal: closeEditColumnModal,
-            addCardModal: closeAddCardModal,
-            editCardModal: closeEditCardModal,
             addBeerModal: closeAddBeerModal,
             rateBeerModal: closeRateBeerModal,
             editBeerModal: closeEditBeerModal,
