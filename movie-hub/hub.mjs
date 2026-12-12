@@ -116,6 +116,16 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
         next.disabled = offset >= max - 2;
     }
 
+    function syncTabVisibility() {
+        next.hidden = tab !== 'library';
+        for (const item of tabs) {
+            const active = item.dataset.tab === tab;
+            item.setAttribute('aria-selected', String(active));
+            item.tabIndex = active ? 0 : -1;
+            get('#' + item.getAttribute('aria-controls')).hidden = !active;
+        }
+    }
+
     function setTab(selected, focus = false) {
         if (!tabs.some(item => item.dataset.tab === selected)) selected = 'library';
         if (selected !== 'cinema' && cinemaPanel.hasAttribute('data-detail-open')) {
@@ -124,7 +134,7 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
         }
         tab = selected;
         root.dataset.tab = tab;
-        next.hidden = tab !== 'library';
+        syncTabVisibility();
         if (tab === 'cinema' && !catalog.hasAttribute('src')) {
             const url = new URL(videoUrl?.() || 'video.html', location.href);
             url.searchParams.set('catalogEmbed', '1');
@@ -138,13 +148,8 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
         }
         root.closest('.content-shell')?.scrollTo({ top: 0, behavior: 'instant' });
         window.MovieSelect?.closeAll();
-        for (const item of tabs) {
-            const active = item.dataset.tab === tab;
-            item.setAttribute('aria-selected', String(active));
-            item.tabIndex = active ? 0 : -1;
-            get('#' + item.getAttribute('aria-controls')).hidden = !active;
-            if (active && focus) item.focus();
-        }
+        syncTabVisibility();
+        if (focus) tabs.find(item => item.dataset.tab === tab)?.focus();
         render();
     }
 
@@ -255,6 +260,7 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
     }
 
     function render() {
+        syncTabVisibility();
         if (root.closest('[hidden]')) {
             needsRender = true;
             return;
