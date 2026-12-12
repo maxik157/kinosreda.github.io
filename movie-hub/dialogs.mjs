@@ -1,6 +1,8 @@
 import { dateKey, duplicate, normalize, planVersion } from './model.mjs';
 import { mountCalendar, mountDatePicker } from './calendar.mjs';
-import { avatar, button, escape, facts, formatDate, icon, image, kinopoiskBadge, participantList, peopleFor, safeUrl, showImageFallback, values } from './views.mjs';
+import { mountRandomizer, randomizerMarkup } from './randomizer.mjs';
+import { staff, withTrailer } from './kinopoisk.mjs';
+import { avatar, button, escape, facts, filmCredits, formatDate, icon, image, kinopoiskBadge, participantList, peopleFor, safeUrl, showImageFallback, values } from './views.mjs';
 
 const field = (name, label, value, attrs = '') => `<label>${label}<input name="${name}" value="${escape(value)}" ${attrs}></label>`;
 const textarea = (name, label, value, limit) => `<label>${label}<textarea name="${name}" maxlength="${limit}" rows="3">${escape(value)}</textarea></label>`;
@@ -19,21 +21,37 @@ export function createDialogs(root, app) {
     let restore;
     let busy = false;
     let liveContent;
+    let disposeContent;
+    let leavePlayer;
+
+    function clearContent() {
+        disposeContent?.();
+        disposeContent = undefined;
+        liveContent = null;
+        leavePlayer = undefined;
+        window.MovieSelect.destroyWithin(dialog);
+    }
 
     dialog.addEventListener('close', () => {
         if (dialog.open) return;
         revision++;
-        liveContent = null;
+        clearContent();
         delete document.body.dataset.movieDialogOpen;
         const target = typeof restore === 'function' ? restore() : restore;
         (target?.isConnected ? target : root.querySelector('#movieHubAddButton'))?.focus({ preventScroll: true });
     });
     dialog.addEventListener('cancel', event => {
         if (busy) event.preventDefault();
+        else if (leavePlayer) {
+            event.preventDefault();
+            leavePlayer();
+        }
     });
     dialog.addEventListener('click', event => {
         if (event.target === dialog || event.target.closest('[data-close]')) {
-            if (!busy) dialog.close();
+            if (busy) return;
+            if (leavePlayer) leavePlayer();
+            else dialog.close();
         }
     });
 
@@ -46,7 +64,8 @@ export function createDialogs(root, app) {
         }
         const version = ++revision;
         busy = false;
-        liveContent = null;
+        clearContent();
+        dialog.classList.remove('movie-dialog--randomizer', 'movie-dialog--playback', 'movie-dialog--film');
         dialog.classList.toggle('movie-dialog--calendar', wide);
         dialog.innerHTML = `<div class="movie-dialog-card">
             <div class="movie-dialog-head"><h2 id="movieDialogTitle" tabindex="-1">${escape(title)}</h2>
@@ -121,13 +140,13 @@ export function createDialogs(root, app) {
         }
     }
 
-    function lookup(target = null) {
-        const version = open(target ? 'Связать с Кинопоиском' : 'Добавить фильм', `
+    function lookup(target = null, selectFilm) {
+        const version = open(selectFilm ? 'Найти фильм для просмотра' : target ? 'Связать с Кинопоиском' : 'Добавить фильм', `
             <form class="movie-lookup"><label class="movie-search">${icon('search')}
                 <input type="search" name="query" aria-label="Название фильма" placeholder="Название фильма" maxlength="120" value="${escape(target?.info.title || '')}" autocomplete="off" autofocus></label>
                 ${submit('Найти', 'search')}</form>
             <div class="movie-results" aria-live="polite"></div>
-            <div class="movie-dialog-actions">${button(target ? 'Редактировать вручную' : 'Добавить вручную', 'edit', 'manual')}</div>
+            ${selectFilm ? '' : `<div class="movie-dialog-actions">${button(target ? 'Редактировать вручную' : 'Добавить вручную', 'edit', 'manual')}</div>`}
         `);
         const input = dialog.querySelector('input');
         const results = dialog.querySelector('.movie-results');
@@ -160,6 +179,7 @@ export function createDialogs(root, app) {
                     const id = event.target.closest('[data-result]')?.dataset.result;
                     const candidate = found.find(movie => movie.externalId === id);
                     if (!candidate || selectionInFlight) return;
+                    if (selectFilm) return selectFilm(candidate);
                     const existing = duplicate(app.state().movies.filter(item => item.status !== 'removed'), candidate, target?.id);
                     if (existing?.info.externalId && !target) return details(existing.id);
                     selectionInFlight = true;
@@ -167,6 +187,7 @@ export function createDialogs(root, app) {
                     status('Загружаем карточку…');
                     const editTarget = target || existing;
                     const base = editTarget?.info || {};
+                    if (!base.trailerUrl) void withTrailer(candidate);
                     const loaded = await enrich(base, candidate);
                     if (revision !== version) return;
                     if (base.description) loaded.info.description = base.description;
@@ -185,7 +206,8 @@ export function createDialogs(root, app) {
             timer = setTimeout(run, 330);
         });
         form(run);
-        dialog.querySelector('[data-action="manual"]').onclick = () => editor(target, target?.info || { title: input.value.trim() });
+        const manual = dialog.querySelector('[data-action="manual"]');
+        if (manual) manual.onclick = () => editor(target, target?.info || { title: input.value.trim() });
         if (target) run();
     }
 
@@ -242,7 +264,10 @@ export function createDialogs(root, app) {
             if (trailerUrl && !safeUrl(trailerUrl).startsWith('https://')) return status('Введите HTTPS-ссылку на трейлер.');
             if (trailerUrl || info.trailerUrl) patch.trailerUrl = trailerUrl;
             if (patch.poster !== (info.poster || '')) patch.thumbnail = patch.poster;
-            save(() => movie ? app.store.edit(movie.id, patch) : app.store.add(patch, app.user()),
+            save(async () => {
+                const enriched = movie?.info.trailerUrl && !trailerUrl ? patch : await withTrailer(patch);
+                return movie ? app.store.edit(movie.id, enriched) : app.store.add(enriched, app.user());
+            },
                 () => app.notice(movie ? 'Карточка обновлена.' : 'Фильм добавлен в бэклог.'));
         });
     }
@@ -263,23 +288,27 @@ export function createDialogs(root, app) {
             || profiles.find(person => normalize(person.name) === normalize(author));
         const attributed = authorProfile || (author ? { name: author } : null);
         const definitions = [
-            ['Режиссёр', values(info.directors).join(', ')], ['Актёры', values(info.cast).join(', ')],
             ['Страны', values(info.countries).join(', ')], ['Жанры', values(info.genres).join(', ')],
             ['Исходная колонка', movie.interrupted || (movie.column && !movie.legacyWatched && !movie.legacyQueued && !['новые', 'бэклог'].includes(normalize(movie.column))) ? movie.column : '']
         ];
         const canRate = session && (session.id === 'legacy' || Object.hasOwn(session.participants || {}, app.user()?.id));
         const legacyNote = !session && (movie.card.ratings || movie.card.reviews || movie.card.rating > 0);
-        open(info.title, `<div class="movie-detail-top">${image(info, 'large')}<div>
+        const version = open(info.title, `<div class="movie-detail-top">${image(info, 'large')}<div class="movie-detail-copy">
             ${info.original && info.original !== info.title ? `<p class="movie-detail-original">${escape(info.original)}</p>` : ''}
             ${facts(info) ? `<p class="movie-facts">${facts(info)}</p>` : ''}
             <div class="movie-detail-badges">
                 ${info.kinopoisk ? (url ? `<a class="movie-detail-kp" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${kinopoiskBadge(info.kinopoisk, true)}${icon('link')}</a>` : kinopoiskBadge(info.kinopoisk, true)) : ''}
                 ${attributed ? `<div class="movie-detail-author">${avatar(attributed)}<span><small>Добавил</small><strong>${escape(attributed.name)}</strong></span></div>` : ''}
             </div>
+            <div class="movie-dialog-actions movie-detail-primary">
+                ${button('Смотреть', 'play', 'play', { primary: true })}
+                ${movie.status !== 'removed' ? button(plan?.date ? 'Перенести' : movie.status === 'watched' ? 'Запланировать снова' : 'Назначить дату', 'calendar', 'schedule') : ''}
+            </div>
+            ${info.description ? `<p class="movie-detail-description">${escape(info.description)}</p>` : ''}
             <dl class="movie-detail-facts">${definitions.filter(([, value]) => value).map(([name, value]) => `<div><dt>${name}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl>
             ${url && !info.kinopoisk ? `<a class="movie-source-link" href="${escape(url)}" target="_blank" rel="noopener noreferrer">Кинопоиск ${icon('link')}</a>` : ''}
         </div></div>
-        ${info.description ? `<p class="movie-detail-description">${escape(info.description)}</p>` : ''}
+        <div class="movie-film-credits">${filmCredits(info)}</div>
         ${session ? `<section class="movie-dialog-section"><h3>Просмотр · ${formatDate(session.date)}</h3>
             ${session.plannedDate && session.plannedDate !== session.date ? `<p class="movie-muted">Изначально назначен на ${formatDate(session.plannedDate)}</p>` : ''}
             <div data-session-people></div>
@@ -291,13 +320,28 @@ export function createDialogs(root, app) {
                 name, score: Number(movie.card.ratings?.[name] || (movie.card.author === name && !Object.keys(movie.card.ratings || {}).length ? movie.card.rating : 0)) || null,
                 comment: movie.card.reviews?.[name]?.text
             })))}</details>` : ''}
+        <details class="movie-extra-fields movie-detail-manage"><summary>Управление карточкой</summary>
         <div class="movie-dialog-actions">
-            ${movie.status !== 'removed' ? button(plan?.date ? 'Перенести' : movie.status === 'watched' ? 'Запланировать снова' : 'Назначить дату', 'calendar', 'schedule', { primary: true }) : ''}
             ${plan ? button('Вернуть в бэклог', 'back', 'unschedule') : inBacklog ? button(movie.candidate ? 'Убрать из кандидатов' : 'В кандидаты', 'bookmark', 'candidate') : ''}
             ${inBacklog ? button('Удалить из бэклога', 'trash', 'remove') : ''}
             ${button('Редактировать', 'edit', 'edit')}
             ${!info.externalId ? button('Найти в Кинопоиске', 'search', 'lookup') : info.catalogStatus === 'partial' ? button('Дозагрузить сведения', 'refresh', 'refresh') : ''}
-        </div>`);
+        </div></details>`);
+        dialog.classList.add('movie-dialog--film');
+        const credits = dialog.querySelector('.movie-film-credits');
+        credits.addEventListener('wheel', event => {
+            const rail = event.target.closest('.movie-credit-rail');
+            if (!rail || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+            const from = rail.scrollLeft;
+            rail.scrollLeft += event.deltaY;
+            if (rail.scrollLeft !== from) event.preventDefault();
+        }, { passive: false });
+        if (info.externalId) staff(info.externalId).then(people => {
+            if (dialog.open && revision === version) {
+                const markup = filmCredits(info, people);
+                if (credits.innerHTML !== markup) credits.innerHTML = markup;
+            }
+        }).catch(() => {});
         if (session) liveContent = () => {
             const latest = app.state().history.find(item => item.movieId === id && item.id === session.id);
             const holder = dialog.querySelector('[data-session-people]');
@@ -305,6 +349,7 @@ export function createDialogs(root, app) {
         };
         liveContent?.();
         const actions = {
+            play: () => play(id, session?.id, true),
             rate: () => rate(id, session?.id), edit: () => editor(movie), lookup: () => lookup(movie),
             schedule: () => schedule(id), other: event => details(id, event.currentTarget.dataset.session),
             candidate: () => save(() => app.store.candidate(id, !movie.candidate), () => app.notice(movie.candidate ? 'Фильм убран из кандидатов.' : 'Фильм в списке кандидатов.')),
@@ -320,6 +365,59 @@ export function createDialogs(root, app) {
         dialog.querySelectorAll('[data-action]').forEach(element => {
             element.onclick = actions[element.dataset.action];
         });
+    }
+
+    function play(id, sessionId, fromDetail = false) {
+        const movie = app.state().movies.find(item => item.id === id);
+        if (!movie) return;
+        const back = () => {
+            if (fromDetail) {
+                details(id, sessionId);
+                dialog.querySelector('[data-action="play"]')?.focus();
+            } else dialog.close();
+        };
+        const showPlayer = externalId => playCatalog(externalId, movie.info.title, back, fromDetail);
+        const externalId = String(movie.info.externalId || '');
+        if (/^\d+$/.test(externalId)) return showPlayer(externalId);
+        const page = safeUrl(movie.info.url);
+        const fromLink = page.match(/^https?:\/\/(?:www\.)?kinopoisk\.ru\/(?:film|series)\/(\d+)(?:[/?#]|$)/i)?.[1];
+        if (fromLink) return showPlayer(fromLink);
+        lookup(movie, candidate => showPlayer(candidate.externalId));
+    }
+
+    function playCatalog(id, title, back = () => dialog.close(), fromDetail = false) {
+        const url = new URL(app.videoUrl?.() || 'video.html', location.href);
+        url.searchParams.set('playerFilm', id);
+        open(title || 'Просмотр фильма', `<iframe class="movie-playback-frame" title="Плеер Кино" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+            <div class="movie-playback-edge" aria-hidden="true"></div>`);
+        dialog.classList.add('movie-dialog--playback');
+        const close = dialog.querySelector('[data-close]');
+        close.setAttribute('aria-label', fromDetail ? 'Вернуться к карточке' : 'Закрыть плеер');
+        const frame = dialog.querySelector('iframe');
+        const events = new AbortController();
+        const { signal } = events;
+        let timer;
+        function showControls() {
+            close.classList.add('is-visible');
+            clearTimeout(timer);
+            timer = setTimeout(() => close.classList.remove('is-visible'), 2300);
+        }
+        for (const name of ['pointermove', 'pointerenter', 'pointerdown']) {
+            dialog.addEventListener(name, showControls, { passive: true, signal });
+        }
+        window.addEventListener('message', event => {
+            if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+            if (event.data?.type === 'video:close-backlog-player') back();
+            if (event.data?.type === 'video:playback-activity') showControls();
+        }, { signal });
+        disposeContent = () => {
+            clearTimeout(timer);
+            events.abort();
+            frame.remove();
+        };
+        leavePlayer = back;
+        showControls();
+        frame.src = url.href;
     }
 
     function schedule(id, { replacement, preferredDate } = {}) {
@@ -397,6 +495,14 @@ export function createDialogs(root, app) {
         liveContent = mountCalendar(dialog.querySelector('[data-calendar-root]'), app, { status, watch });
     }
 
+    function randomizer() {
+        open('Случайный фильм', randomizerMarkup);
+        dialog.classList.add('movie-dialog--randomizer');
+        const content = mountRandomizer(dialog.querySelector('.movie-randomizer'), app, { status, save, notice: app.notice });
+        liveContent = content.update;
+        disposeContent = content.dispose;
+    }
+
     function roster(selected) {
         return `<fieldset class="movie-roster"><legend>Участники</legend><div>
             ${app.profiles().map(person => `<label><input name="participants" type="checkbox" value="${escape(person.id)}"
@@ -406,11 +512,11 @@ export function createDialogs(root, app) {
 
     function group() {
         const selected = app.group().map(person => person.id);
-        open('Участники Киносреды', `<form class="movie-form"><p class="movie-muted">Выберите три профиля для новых сеансов.</p>
+        open('Участники Киносреды', `<form class="movie-form"><p class="movie-muted">Выберите участников для новых сеансов.</p>
             ${roster(selected)}<div class="movie-dialog-actions">${submit('Сохранить состав', 'group')}</div></form>`);
         form(data => {
             const ids = data.getAll('participants');
-            if (ids.length !== 3) return status('Выберите три профиля.');
+            if (!ids.length) return status('Выберите участников.');
             save(() => app.store.group(ids), () => app.notice('Состав Киносреды сохранён.'));
         });
     }
@@ -429,7 +535,7 @@ export function createDialogs(root, app) {
             <div class="movie-dialog-actions">${submit('Сохранить просмотр')}</div></form>`);
         form(data => {
             const ids = data.getAll('participants');
-            if (!ids.length || ids.length > 3) return status('Укажите от одного до трёх участников просмотра.');
+            if (!ids.length) return status('Укажите участников просмотра.');
             const participants = Object.fromEntries(app.profiles().filter(person => ids.includes(person.id)).map(person => [person.id, person.name]));
             save(() => app.store.watch(id, data.get('date'), participants, app.user(), planVersion(plan)), result => {
                 app.notice('Просмотр добавлен в историю.');
@@ -462,5 +568,5 @@ export function createDialogs(root, app) {
             () => app.notice('Оценка сохранена.')));
     }
 
-    return { lookup, details, schedule, scheduleFromDrop, replace, group, watch, rate, calendar, updated: () => liveContent?.() };
+    return { lookup, details, play, playCatalog, schedule, scheduleFromDrop, replace, group, watch, rate, calendar, randomizer, updated: () => liveContent?.() };
 }

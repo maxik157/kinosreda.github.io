@@ -53,7 +53,7 @@ export function suggestedGroup(profiles, events) {
     }
     return profiles.filter(user => attendance.has(normalize(user.name)))
         .sort((a, b) => attendance.get(normalize(b.name)) - attendance.get(normalize(a.name)))
-        .slice(0, 3).map(user => user.id);
+        .map(user => user.id);
 }
 
 function legacyRatings(card, profiles) {
@@ -317,7 +317,7 @@ export function createBacklogStore(ref, options = {}) {
 
         group(ids) {
             return write(raw => {
-                raw.hub = { ...raw.hub, group: [...new Set(ids)].slice(0, 3) };
+                raw.hub = { ...raw.hub, group: [...new Set(ids)] };
                 return { write: true };
             });
         }

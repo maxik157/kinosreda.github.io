@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Киносреда</title>
     <style id="ks-shell-preboot-style">html:not(.ks-shell-ready) body { visibility: hidden !important; }</style>
-    <link rel="preload" as="style" href="kinosreda-shell.css?v=20261209backlog">
+    <link rel="preload" as="style" href="kinosreda-shell.css?v=20261010perf">
     <script>
         // Auth gate: prevent UI flash before redirecting to login
         (function () {
@@ -3274,7 +3274,7 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="kinosreda-shell.css?v=20261209backlog">
+    <link rel="stylesheet" href="kinosreda-shell.css?v=20261010perf">
     <script src="kinosreda-shell.js?v=20261113barnav" defer></script>
     <link rel="stylesheet" href="movie-hub/hub.css">
 </head>
@@ -3417,7 +3417,7 @@
                         <button type="button" onclick="scrollToSection('backlogSection')" class="nav-pill">
                             <span>🎥</span>
                             <span class="nav-text">
-                                <span class="nav-label nav-label--full">Бэклог фильмов</span>
+                                <span class="nav-label nav-label--full">Фильмы</span>
                                 <span class="nav-label nav-label--short">Бэклог</span>
                             </span>
                         </button>
@@ -3445,7 +3445,7 @@
                         </button>
                         <button type="button" class="mobile-nav-link" data-page-link="backlog" onclick="openSidebarPage('backlog')">
                             <span class="mobile-nav-icon">🎥</span>
-                            <span class="mobile-nav-label">Бэклог фильмов</span>
+                            <span class="mobile-nav-label">Фильмы</span>
                         </button>
                         <button type="button" class="mobile-nav-link" data-page-link="beer" onclick="openBeerRatingDefault(); return false;">
                             <span class="mobile-nav-icon">🍺</span>
@@ -3553,9 +3553,9 @@
                         <span class="sidebar-icon">📅</span>
                         <span class="sidebar-label">Календарь</span>
                     </button>
-                    <button type="button" class="sidebar-link" data-page-link="backlog" onclick="openSidebarPage('backlog')" title="Бэклог фильмов">
+                    <button type="button" class="sidebar-link" data-page-link="backlog" onclick="openSidebarPage('backlog')" title="Фильмы">
                         <span class="sidebar-icon">🎥</span>
-                        <span class="sidebar-label">Бэклог фильмов</span>
+                        <span class="sidebar-label">Фильмы</span>
                     </button>
                     <button type="button" class="sidebar-link" data-page-link="beer" onclick="openBeerRatingDefault(); return false;" title="Рейтинг пива">
                         <span class="sidebar-icon">🍺</span>
@@ -3848,11 +3848,15 @@
                 <div class="movie-hub-head">
                     <div class="movie-tabs" role="tablist" aria-label="Фильмы">
                         <button type="button" id="movieLibraryTab" role="tab" aria-selected="true" aria-controls="movieLibraryPanel" data-tab="library">Бэклог</button>
+                        <button type="button" id="movieCinemaTab" role="tab" aria-selected="false" aria-controls="movieCinemaPanel" data-tab="cinema" tabindex="-1">Кино</button>
                         <button type="button" id="movieHistoryTab" role="tab" aria-selected="false" aria-controls="movieHistoryPanel" data-tab="history" tabindex="-1">История</button>
                     </div>
                     <div class="movie-hub-head-actions">
-                        <button type="button" class="movie-hub-button movie-calendar-trigger" data-action="calendar" aria-label="Календарь фильмов" title="Календарь фильмов">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3.5v4m9-4v4m-13 2.5h17m-11 5h5"/></svg><span>Расписание</span>
+                        <button type="button" class="movie-hub-button movie-hub-button--icon movie-randomizer-trigger" data-action="randomizer" aria-label="Случайный фильм" aria-haspopup="dialog" title="Случайный фильм">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><g fill="currentColor" stroke="none"><circle cx="8.5" cy="8.5" r="1.15"/><circle cx="15.5" cy="8.5" r="1.15"/><circle cx="12" cy="12" r="1.15"/><circle cx="8.5" cy="15.5" r="1.15"/><circle cx="15.5" cy="15.5" r="1.15"/></g></svg>
+                        </button>
+                        <button type="button" class="movie-hub-button movie-hub-button--icon movie-calendar-trigger" data-action="calendar" aria-label="Расписание фильмов" aria-haspopup="dialog" title="Расписание фильмов">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2"/><path d="M7.5 3.5v4m9-4v4m-13 2.5h17m-11 5h5"/></svg>
                         </button>
                         <button type="button" class="movie-hub-button movie-hub-button--primary" id="movieHubAddButton" aria-label="Добавить фильм">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Добавить фильм</span>
@@ -3883,6 +3887,9 @@
                         <button class="movie-hub-icon-button" type="button" data-scroll="previous" aria-controls="movieLibrary" aria-label="Предыдущие фильмы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
                         <button class="movie-hub-icon-button" type="button" data-scroll="next" aria-controls="movieLibrary" aria-label="Следующие фильмы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
                     </div>
+                </section>
+                <section class="movie-cinema-panel" id="movieCinemaPanel" role="tabpanel" aria-labelledby="movieCinemaTab" hidden>
+                    <iframe title="Каталог фильмов и сериалов" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
                 </section>
                 <section class="movie-history-panel" id="movieHistoryPanel" role="tabpanel" aria-labelledby="movieHistoryTab" hidden>
                     <div class="movie-collection-toolbar movie-history-controls">
@@ -4847,7 +4854,9 @@
         let planningDataParticipantsByEvent = {};
         let planningEventsSnapshotRefreshTimer = null;
         let applyPlanningEventsSnapshot = () => {};
-        let lastBeerRatingHash = '';
+        let lastBeerRatingHash = null;
+        let beerRatingReady;
+        let beerAddPending = false;
         let lastEventsHash = '';
 
         // -----------------
@@ -5251,7 +5260,11 @@
         const VICE_CITY_ICON_HTML = '<img src="assets/vice-city-icon.png" alt="" width="18" height="18" style="display:block;width:18px;height:18px;object-fit:contain;" />';
         const SIDEBAR_REALTIME_BASE = 'https://realtime.xn--80ahcljthqi.xn--p1ai';
         const BEER_IMAGE_SEARCH_ENDPOINT = `${SIDEBAR_REALTIME_BASE}/beer-image-search`;
-
+        const BEER_IMAGE_FETCH_ENDPOINT = `${SIDEBAR_REALTIME_BASE}/fetch-image`;
+        const BEER_IMAGE_REMOVE_BG_ENDPOINT = `${SIDEBAR_REALTIME_BASE}/remove-bg`;
+        const BEER_IMAGE_REMOVE_BG_FALLBACK_ENDPOINT = 'https://max157-kinosreda.hf.space/remove-bg';
+        const BEER_IMAGE_UPLOAD_ENDPOINT = `${SIDEBAR_REALTIME_BASE}/upload-image`;
+        const BEER_IMAGE_OUTPUT_SCALE = 3;
         const VIDEO_SERVICE_VERSION = '20260221-10';
         const MUSIC_SERVICE_VERSION = '20260221-5';
         const VICE_CITY_SERVICE_VERSION = '20260406-2';
@@ -5259,7 +5272,6 @@
         const SIDEBAR_MINI_PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>';
         const SIDEBAR_MINI_PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg>';
         let activeLayoutPage = 'calendar';
-        let beerRenderPending = false;
         let sidebarMusicState = null;
         let globalVideoFloatState = {
             visible: false,
@@ -5726,6 +5738,8 @@
                 } else {
                     url.searchParams.delete(PAGE_URL_PARAM);
                 }
+                if (resolved === 'backlog' && options.movieTab === 'cinema') url.searchParams.set('movieTab', 'cinema');
+                else if (resolved !== 'backlog') url.searchParams.delete('movieTab');
                 const planningEventId = resolved === 'svc_planning'
                     ? (options.planningEventId !== undefined ? options.planningEventId : getPlanningEventIdFromUrl())
                     : null;
@@ -6872,7 +6886,8 @@
 
         function setActivePage(page, options = {}) {
             const fromSection = SECTION_TO_PAGE[page];
-            const resolved = PAGE_IDS[page] ? page : (fromSection || 'calendar');
+            const legacyCinema = page === 'svc_video';
+            const resolved = legacyCinema ? 'backlog' : PAGE_IDS[page] ? page : (fromSection || 'calendar');
             if (resolved === 'svc_homm3' && typeof window.__ensureCoiServiceWorkerScript === 'function') {
                 window.__ensureCoiServiceWorkerScript();
             }
@@ -6881,6 +6896,7 @@
             if (options.updateUrl !== false) {
                 updatePageUrl(resolved, {
                     push: !!options.push,
+                    movieTab: legacyCinema ? 'cinema' : undefined,
                     callRoomSlug: options.callRoomSlug,
                     planningEventId: options.planningEventId,
                     planningNotesOpen: options.planningNotesOpen,
@@ -6944,15 +6960,14 @@
             if (options.scroll !== false) {
                 scrollContainerToTop(options.behavior || 'smooth');
             }
-            if (resolved === 'backlog') startMovieHub();
+            if (resolved === 'backlog') startMovieHub(legacyCinema ? 'cinema' : undefined);
             if (useSidebar && resolved === 'svc_planning') {
                 scheduleServiceFrameEnsure(document.getElementById('svc_planning'));
             }
             updateSidebarMiniPlayerVisibility(resolved);
             syncMusicFullscreenTransitionMode(resolved);
-            if (resolved === 'beer') {
-                renderBeerRating();
-            }
+            if (resolved === 'beer' || (resolved === 'calendar' && selectedDate && isKinoSredaDate(selectedDate))) subscribeBeerRating();
+            if (resolved === 'beer') renderBeerRating();
             if (resolved !== 'svc_music') {
                 setTimeout(() => requestMusicStateSnapshot(), 0);
             }
@@ -7605,7 +7620,6 @@
                 { href: 'call.html', icon: '📞', label: 'Звонки', page: 'svc_call' },
                 { href: 'board.html', icon: '🎨', label: 'Доска', page: 'svc_board' },
                 { href: 'gallery.html', icon: '🖼️', label: 'Галерея', page: 'svc_gallery' },
-                { href: buildVideoServiceSrc(), icon: '🎬', label: 'Кино', page: 'svc_video' },
                 { href: buildMusicServiceSrc(), icon: '🎧', label: 'Музыка', page: 'svc_music' },
                 { href: buildViceCityServiceSrc(), icon: VICE_CITY_ICON_HTML, label: 'Vice City', page: 'svc_vice_city' },
                 { href: buildHomm3ServiceSrc(), icon: '⚔️', label: 'HoMM3', page: 'svc_homm3' },
@@ -8266,7 +8280,7 @@
         function renderBeerBringOptions(preserveSearchFocus = false) {
             const optionsEl = document.getElementById('beerBringOptions');
             const dropdown = document.getElementById('beerBringDropdown');
-            if (!optionsEl || !dropdown) return;
+            if (!optionsEl || !dropdown || dropdown.classList.contains('hidden')) return;
 
             refreshBeerBringSelectionsFromRating();
 
@@ -8448,8 +8462,9 @@
                 if (isOpen) {
                     dropdown.classList.add('hidden');
                 } else {
-                    renderBeerBringOptions(true);
+                    subscribeBeerRating();
                     dropdown.classList.remove('hidden');
+                    renderBeerBringOptions(true);
                 }
             };
 
@@ -8483,6 +8498,29 @@
             updateBeerBringButton();
         }
 
+        function subscribeBeerRating() {
+            if (!db || beerRatingReady) return beerRatingReady;
+            const ref = db.ref('beerRating');
+            beerRatingReady = new Promise(resolve => {
+                ref.on('value', snapshot => {
+                    data.beerRating = Object.values(snapshot.val() || {}).filter(Boolean);
+                    lastBeerRatingHash = JSON.stringify(data.beerRating);
+                    resolve(true);
+                    renderBeerRating();
+                    if (activeLayoutPage === 'calendar' && selectedDate) {
+                        renderBeerBringOptions(true);
+                        updateBeerBringButton();
+                    }
+                    openBeerModalFromShelfUrl();
+                    BeerScanner.refresh();
+                }, () => {
+                    beerRatingReady = undefined;
+                    resolve(false);
+                });
+            });
+            return beerRatingReady;
+        }
+
         // Firebase Methods
         function initFirebase(config) {
             try {
@@ -8503,20 +8541,11 @@
                 };
                 db.ref('events').on('value', applyEventsSnapshot);
 
-                const applyBeerRatingSnapshot = (snapshot) => {
-                    const beerData = snapshot.val() || [];
-                    // Конвертируем объект в массив если нужно
-                    if (beerData && !Array.isArray(beerData)) {
-                        data.beerRating = Object.values(beerData);
-                    } else {
-                        data.beerRating = beerData || [];
-                    }
-                    lastBeerRatingHash = JSON.stringify(data.beerRating || []);
-                    renderBeerRating();
-                    openBeerModalFromShelfUrl();
-                    BeerScanner.refresh();
-                };
-                db.ref('beerRating').on('value', applyBeerRatingSnapshot);
+                const initialParams = new URLSearchParams(location.search);
+                if (activeLayoutPage === 'beer' || (activeLayoutPage === 'calendar' && selectedDate && isKinoSredaDate(selectedDate)) || initialParams.has('beerEdit')) {
+                    subscribeBeerRating();
+                }
+                if (initialParams.get('beerAdd') === '1') openBeerModalFromShelfUrl();
 
                 const applyBirthdaySnapshot = (snapshot) => {
                     birthdayWishlists = snapshot.val() || {};
@@ -8642,7 +8671,7 @@
                         })
                     );
                 }
-                const beerHash = JSON.stringify(data.beerRating || []);
+                const beerHash = lastBeerRatingHash === null ? null : JSON.stringify(data.beerRating || []);
                 if (beerHash !== lastBeerRatingHash) {
                     writes.push(
                         db.ref('beerRating').set(data.beerRating || []).then(() => {
@@ -8828,6 +8857,7 @@
             // Default tab mode for selected date
             const hasBirthday = !!getBirthdayForDateKey(dateKey);
             const hasKino = isKinoSredaDate(dateKey);
+            if (hasKino) subscribeBeerRating();
             const hasPlanning = getPlanningEventsForDate(dateKey).length > 0;
             if (hasPlanning && (hasKino || hasBirthday)) {
                 birthdayPanelMode = 'planning';
@@ -9666,8 +9696,8 @@
             }
         }
 
-        function startMovieHub() {
-            if (movieHub) return movieHub.show();
+        function startMovieHub(movieTab = new URLSearchParams(location.search).get('movieTab') || 'library') {
+            if (movieHub) return movieHub.show(movieTab);
             if (!db || movieHubLoading) return;
             movieHubLoading = import('./movie-hub/hub.mjs').then(({ mountMovieHub }) => {
                 const ref = db.ref('backlog');
@@ -9675,6 +9705,8 @@
                     db,
                     user: () => currentUser && { id: currentUser.username, name: currentUser.name, avatarUrl: currentUser.avatarUrl },
                     events: () => data.events,
+                    videoUrl: buildVideoServiceSrc,
+                    tab: movieTab,
                     subscribe(update, error) {
                         const listener = snapshot => update(snapshot.val());
                         ref.on('value', listener, error);
@@ -9708,8 +9740,10 @@
             try {
                 let filmId = '';
                 if (db) {
-                    const { createBacklogStore } = await import('./movie-hub/model.mjs');
-                    const film = await createBacklogStore(db.ref('backlog')).add({ title }, user);
+                    const [{ createBacklogStore }, { withTrailer }] = await Promise.all([
+                        import('./movie-hub/model.mjs'), import('./movie-hub/kinopoisk.mjs')
+                    ]);
+                    const film = await createBacklogStore(db.ref('backlog')).add(await withTrailer({ title }), user);
                     filmId = film.id || film.duplicate || '';
                 }
                 const event = getEvent(date);
@@ -10201,11 +10235,7 @@
         }
 
         function renderBeerRating() {
-            if (activeLayoutPage !== 'beer') {
-                beerRenderPending = true;
-                return;
-            }
-            beerRenderPending = false;
+            if (activeLayoutPage !== 'beer') return;
             const tbody = document.getElementById('beerTableBody');
             if (!beerColumnsVisible) beerColumnsVisible = loadBeerColumnsVisible();
             updateCaloriesModeLabel();
@@ -10603,41 +10633,47 @@
         function closeBeerPhotoPicker() { const picker = document.getElementById('beerPhotoPicker'); picker.classList.add('hidden'); picker.classList.remove('flex'); }
         function chooseBeerPhotoFile() { const i=document.getElementById('beerPhotoFileInput'); i.removeAttribute('capture'); i.click(); }
         function takeBeerPhoto() { const i=document.getElementById('beerPhotoFileInput'); i.setAttribute('capture','environment'); i.click(); }
-        async function processBeerPhoto(source) {
-            setBeerPhotoBusy(true, 'Удаляем фон…');
-            try {
-                beerPendingImageUrl = await BeerImageProcess.saveCutout(source);
-                renderBeerPhotoPreview(beerPendingImageUrl);
-                closeBeerPhotoPicker();
-                clearBeerPhotoCandidates();
-                setBeerPhotoStatus('✓ Фото добавлено', true);
-            } catch (error) {
-                setBeerPhotoStatus(error.name === 'TimeoutError'
-                    ? 'Фото не успело загрузиться. Попробуйте ещё раз.'
-                    : 'Не удалось обработать фото. Попробуйте другое.');
-            } finally {
-                setBeerPhotoBusy(false);
+        async function imageBlobToDataUrl(blob) { return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(blob);}); }
+        async function loadBeerPhoto(dataUrl) { return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = reject; image.src = dataUrl; }); }
+        function beerPhotoDataUrlToBlob(dataUrl) { const [header, base64] = String(dataUrl).split(','); if (!base64) return null; const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0)); return new Blob([bytes], { type: (header.match(/data:(.*?);base64/i) || [])[1] || 'image/png' }); }
+        async function cropBeerPhotoTransparentEdges(dataUrl) {
+            const image = await loadBeerPhoto(dataUrl); const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth || image.width; canvas.height = image.naturalHeight || image.height;
+            const context = canvas.getContext('2d'); if (!context) return dataUrl; context.drawImage(image, 0, 0);
+            const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height); let minX = width, minY = height, maxX = -1, maxY = -1;
+            for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (data[(y * width + x) * 4 + 3] > 8) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+            if (maxX < 0 || maxY < 0) return dataUrl;
+            const cropped = document.createElement('canvas'); cropped.width = maxX - minX + 1; cropped.height = maxY - minY + 1; const croppedContext = cropped.getContext('2d'); if (!croppedContext) return dataUrl;
+            croppedContext.drawImage(canvas, minX, minY, cropped.width, cropped.height, 0, 0, cropped.width, cropped.height); return cropped.toDataURL('image/png');
+        }
+        async function normalizeBeerPhotoToBox(dataUrl, boxWidth = 90, boxHeight = 170, scale = BEER_IMAGE_OUTPUT_SCALE) {
+            const cropped = await cropBeerPhotoTransparentEdges(dataUrl); const image = await loadBeerPhoto(cropped); const sourceWidth = image.naturalWidth || image.width; const sourceHeight = image.naturalHeight || image.height;
+            if (!sourceWidth || !sourceHeight) return beerPhotoDataUrlToBlob(cropped);
+            const canvas = document.createElement('canvas'); canvas.width = Math.round(boxWidth * scale); canvas.height = Math.round(boxHeight * scale); const context = canvas.getContext('2d'); if (!context) return beerPhotoDataUrlToBlob(cropped);
+            const sideMargin = .04, topMargin = 0, innerWidth = canvas.width * (1 - sideMargin * 2), innerHeight = canvas.height * (1 - topMargin), fitScale = Math.min(innerWidth / sourceWidth, innerHeight / sourceHeight), drawWidth = sourceWidth * fitScale, drawHeight = sourceHeight * fitScale; context.clearRect(0, 0, canvas.width, canvas.height); context.imageSmoothingEnabled = true; context.imageSmoothingQuality = 'high'; context.drawImage(image, 0, 0, sourceWidth, sourceHeight, (canvas.width - drawWidth) / 2, canvas.height - drawHeight, drawWidth, drawHeight);
+            return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob || beerPhotoDataUrlToBlob(cropped)), 'image/png', 0.95));
+        }
+        async function removeBeerPhotoBackground(dataUrl) {
+            const image_base64 = String(dataUrl).split(',')[1];
+            for (const endpoint of [BEER_IMAGE_REMOVE_BG_ENDPOINT, BEER_IMAGE_REMOVE_BG_FALLBACK_ENDPOINT]) {
+                try { const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image_base64 }) }); const payload = await response.json(); const result = payload?.result_base64 || payload?.image_base64 || payload?.data; if (!response.ok || !result) throw new Error('remove_bg_failed'); return `data:image/png;base64,${result}`; } catch (_) {}
             }
+            throw new Error('remove_bg_failed');
+        }
+        async function uploadBeerPhoto(imageBlob) {
+            if (!imageBlob) throw new Error('image_invalid'); const formData = new FormData(); formData.append('image', imageBlob, 'beer.png'); const response = await fetch(BEER_IMAGE_UPLOAD_ENDPOINT, { method: 'POST', body: formData }); const rawText = await response.text(); let payload = null; try { payload = JSON.parse(rawText); } catch (_) {} const url = payload?.url || payload?.data?.[0]?.link || payload?.data?.[0]?.short_link || payload?.data?.[0]?.url || payload?.data?.[0]?.image_url || payload?.data?.url || payload?.data?.link || payload?.data?.image?.url || payload?.result?.url || payload?.result?.link || payload?.image?.url || payload?.direct_url || payload?.image_url || rawText.match(/https?:\/\/[^\s"']+/)?.[0]; if (!response.ok || !url) throw new Error('upload_failed'); return url;
+        }
+        async function processBeerPhotoDataUrl(dataUrl) {
+            setBeerPhotoBusy(true, 'Удаляем фон…');
+            try { const removed = await removeBeerPhotoBackground(dataUrl); setBeerPhotoBusy(true, 'Подготавливаем…'); const processed = await normalizeBeerPhotoToBox(removed, 90, 170, BEER_IMAGE_OUTPUT_SCALE); setBeerPhotoBusy(true, 'Сохраняем…'); beerPendingImageUrl = await uploadBeerPhoto(processed); renderBeerPhotoPreview(beerPendingImageUrl); closeBeerPhotoPicker(); clearBeerPhotoCandidates(); setBeerPhotoStatus('✓ Фото добавлено', true); }
+            catch (_) { setBeerPhotoStatus('Не удалось обработать фото. Попробуйте другое.'); }
+            finally { setBeerPhotoBusy(false); }
         }
         async function searchBeerImageCandidates() {
             const id=beerPhotoMode==='edit'?'editBeerNameInput':'beerNameInput'; const query=document.getElementById(id).value.trim(); if(!query){setBeerPhotoStatus('Сначала укажите название');return;}
             setBeerPhotoBusy(true, 'Ищем…'); try { const response = await fetch(BEER_IMAGE_SEARCH_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query})}); const out = await response.json(); if (!response.ok || !Array.isArray(out.images) || !out.images.length) throw new Error('search_failed'); const grid=document.getElementById('beerPhotoGrid'); grid.innerHTML=''; out.images.forEach(candidate=>{const b=document.createElement('button');b.type='button';b.className='aspect-square overflow-hidden rounded-lg border border-amber-500/30';b.innerHTML=`<img class="w-full h-full object-cover" src="${candidate.thumbnailUrl||candidate.imageUrl}" alt="">`;b.onclick=()=>selectBeerImageCandidate(candidate);grid.appendChild(b);}); setBeerPhotoStatus('Выберите фото'); } catch (_) { setBeerPhotoStatus('Поиск не сработал. Выберите файл или камеру.'); } finally { setBeerPhotoBusy(false); }
         }
-        async function selectBeerImageCandidate(candidate) {
-            setBeerPhotoBusy(true, 'Загружаем…');
-            try {
-                await processBeerPhoto(await BeerImageProcess.sourcePhoto(candidate.imageUrl));
-            } catch (_) {
-                setBeerPhotoStatus('Не удалось загрузить фото. Выберите другое.');
-                setBeerPhotoBusy(false);
-            }
-        }
-        document.addEventListener('change', async event => {
-            if (event.target?.id !== 'beerPhotoFileInput') return;
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file) await processBeerPhoto(file);
-        });
+        async function selectBeerImageCandidate(candidate) { setBeerPhotoBusy(true, 'Загружаем…'); try { const response = await fetch(BEER_IMAGE_FETCH_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:candidate.imageUrl})}); const payload = await response.json(); const base64 = payload?.result_base64 || payload?.image_base64; if (!response.ok || !base64) throw new Error('fetch_failed'); await processBeerPhotoDataUrl(`data:image/png;base64,${base64}`); } catch (_) { setBeerPhotoStatus('Не удалось загрузить фото. Выберите другое.'); setBeerPhotoBusy(false); } }
+        document.addEventListener('change', async e=>{if(e.target?.id!=='beerPhotoFileInput')return;const file=e.target.files?.[0];e.target.value='';if(!file)return;await processBeerPhotoDataUrl(await imageBlobToDataUrl(file));});
 
         function prepareBeerForm(mode) {
             const modal = document.getElementById(mode === 'add' ? 'addBeerModal' : 'editBeerModal');
@@ -10660,6 +10696,7 @@
         function openAddBeerModal(prefill = {}) {
             const modal = document.getElementById('addBeerModal');
             if (!modal) return;
+            subscribeBeerRating();
             prepareBeerForm('add');
             modal.classList.remove('hidden');
             modal.classList.add('flex');
@@ -10755,7 +10792,20 @@
             addBeerRatingValue = rating;
         }
 
-        function addBeer() {
+        async function addBeer() {
+            if (beerAddPending) return;
+            if (useFirebase && lastBeerRatingHash === null) {
+                beerAddPending = true;
+                let timer;
+                const ready = await Promise.race([
+                    subscribeBeerRating(),
+                    new Promise(resolve => { timer = setTimeout(() => resolve(false), 6500); })
+                ]);
+                clearTimeout(timer);
+                beerAddPending = false;
+                if (document.getElementById('addBeerModal').classList.contains('hidden')) return;
+                if (!ready) return alert('Не удалось загрузить рейтинг пива. Повторите попытку.');
+            }
             const name = document.getElementById('beerNameInput').value.trim();
             const type = document.getElementById('beerTypeInput').value;
             const style = document.getElementById('beerStyleInput').value;

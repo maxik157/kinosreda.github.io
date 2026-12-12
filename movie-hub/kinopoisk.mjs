@@ -1,32 +1,38 @@
+import { trailerUrlsFor } from './trailer-sources.mjs';
+
 const host = 'https://realtime.xn--80ahcljthqi.xn--p1ai';
 const local = ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(location.hostname);
 const base = (window.KINOSREDA_MOVIE_PROXY_BASE || (local ? location.origin : host)).replace(/\/$/, '') + '/ytm/kinopoisk';
 const cache = new Map();
 let retryAfter = 0;
 
-function request(path, params = {}) {
+function request(path, params = {}, fresh = false) {
     const url = new URL(base + path);
-    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    for (const [key, value] of Object.entries(params)) {
+        for (const item of [value].flat()) url.searchParams.append(key, item);
+    }
     const old = cache.get(url.href);
-    if (old && old.expires > Date.now()) return old.promise;
-    if (Date.now() < retryAfter) return Promise.reject(Object.assign(new Error('rate_limit'), { limited: true }));
+    if (!fresh && old && old.expires > Date.now()) return old.promise;
+    const trailerLookup = path.endsWith('/trailer');
+    if (!trailerLookup && Date.now() < retryAfter) return Promise.reject(Object.assign(new Error('rate_limit'), { limited: true }));
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8500);
+    const timer = setTimeout(() => controller.abort(), trailerLookup ? 5800 : 8500);
     const promise = fetch(url, { signal: controller.signal, credentials: 'omit' }).then(async response => {
         if (response.ok && response.headers.get('content-type')?.includes('application/json')) return response.json();
         const error = await response.json().catch(() => ({}));
-        if (response.status === 429 || /limit_exhausted|rate_limit/.test(error.error || '')) {
+        if (!trailerLookup && (response.status === 429 || /limit_exhausted|rate_limit/.test(error.error || ''))) {
             const seconds = Number(response.headers.get('Retry-After'));
             retryAfter = Date.now() + (seconds > 0 ? seconds * 1000 : 30_000);
             throw Object.assign(new Error('rate_limit'), { limited: true });
         }
         throw new Error('catalog_unavailable');
     }).catch(error => {
-        cache.delete(url.href);
+        if (cache.get(url.href)?.promise === promise) cache.delete(url.href);
         throw error;
     }).finally(() => clearTimeout(timer));
-    cache.set(url.href, { promise, expires: Date.now() + (path.endsWith('search-by-keyword') ? 600_000 : 3_600_000) });
+    const ttl = trailerLookup || path.endsWith('/random') ? 120_000 : path.endsWith('search-by-keyword') ? 600_000 : 3_600_000;
+    cache.set(url.href, { promise, expires: Date.now() + ttl });
     if (cache.size > 80) cache.delete(cache.keys().next().value);
     return promise;
 }
@@ -59,30 +65,62 @@ function format(film) {
     };
 }
 
+export function randomizerOptions() {
+    return request('/catalog/filters');
+}
+
+export async function withTrailer(info) {
+    if (info.trailerUrl || !info.title) return info;
+    const [known] = trailerUrlsFor(info);
+    if (known) return { ...info, trailerUrl: known };
+    const params = { title: info.title.trim(), original: info.original?.trim() || '', year: info.year || '' };
+    const data = await request('/catalog/trailer', params).catch(() => null);
+    return /^https:\/\/www\.film\.ru\/sites\/default\/files\/trailers\/\d+\/[^\s]+\.mp4$/.test(data?.trailerUrl || '')
+        ? { ...info, trailerUrl: data.trailerUrl } : info;
+}
+
+export async function randomFilms(params, fresh = false) {
+    const response = await request('/catalog/random', params, fresh);
+    return (response.items || []).map(film => ({ ...format(film), imdb: number(film.ratingImdb) }))
+        .filter(film => /^\d+$/.test(film.externalId) && film.title);
+}
+
 export async function search(query) {
     const response = await request('/films/search-by-keyword', { keyword: query });
     return (response.films || response.items || []).map(format).filter(film => /^\d+$/.test(film.externalId) && film.title).slice(0, 12);
 }
 
+export async function staff(id) {
+    if (!/^\d+$/.test(id)) throw new Error('invalid_movie_id');
+    const response = await request('/staff', { filmId: id });
+    const people = response.items || response;
+    const groups = { directors: new Map(), cast: new Map() };
+    for (const person of Array.isArray(people) ? people : []) {
+        const name = person?.nameRu || person?.nameEn;
+        if (!name) continue;
+        if (person.professionKey === 'DIRECTOR' && !groups.directors.has(name)) {
+            groups.directors.set(name, { name, photo: person.posterUrl, role: 'Режиссёр' });
+        }
+        if (person.professionKey === 'ACTOR' && !groups.cast.has(name)) {
+            groups.cast.set(name, { name, photo: person.posterUrl, role: person.description || 'Актёр' });
+        }
+    }
+    return { directors: [...groups.directors.values()], cast: [...groups.cast.values()].slice(0, 12) };
+}
+
 export async function details(id) {
     if (!/^\d+$/.test(id)) throw new Error('invalid_movie_id');
-    const [film, staff] = await Promise.allSettled([
+    const [film, credits] = await Promise.allSettled([
         request(`/films/${id}`),
-        request('/staff', { filmId: id })
+        staff(id)
     ]);
     if (film.status === 'rejected') throw film.reason;
-    const people = staff.status === 'fulfilled' ? staff.value.items || staff.value : [];
-    const byProfession = (Array.isArray(people) ? people : []).reduce((groups, person) => {
-        const name = person.nameRu || person.nameEn;
-        if (name && ['DIRECTOR', 'ACTOR'].includes(person.professionKey)) groups[person.professionKey].add(name);
-        return groups;
-    }, { DIRECTOR: new Set(), ACTOR: new Set() });
     return {
         ...format(film.value),
         externalId: id,
-        directors: [...byProfession.DIRECTOR],
-        cast: [...byProfession.ACTOR].slice(0, 12),
-        catalogStatus: staff.status === 'fulfilled' ? 'complete' : 'partial',
+        directors: credits.value?.directors.map(person => person.name) || [],
+        cast: credits.value?.cast.map(person => person.name) || [],
+        catalogStatus: credits.status === 'fulfilled' ? 'complete' : 'partial',
         fetchedAt: Date.now()
     };
 }

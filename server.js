@@ -10,7 +10,7 @@ const WebSocket = require('ws');
 const sharp = require('sharp');
 const worldEditorService=require('./services/beer_world_editor')(__dirname);
 const worldTerrainPromise=import('./beer-room-terrain.mjs');let worldTerrain;worldTerrainPromise.then(api=>{worldTerrain=api;});
-let worldProtocol,worldLayout,worldEditQueue=Promise.resolve();
+let worldProtocol,worldLayout;
 const worldProtocolReady=import('./beer-room-world-state.mjs').then(async api=>{worldProtocol=api;worldLayout=api.restoreWorld(worldEditorService.read());worldTerrain=await worldTerrainPromise;worldTerrain.syncTerrainHeights(worldLayout.entries);});
 const BeerFacts = require('./beer-facts');
 const beerBackground = require('./services/beer_background');
@@ -135,10 +135,10 @@ const IMAGE_PROXY_MAX_SOURCE_BYTES = Math.max(
 );
 const SERPER_API_URL = 'https://google.serper.dev/images';
 const SERPER_API_KEY = String(process.env.SERPER_API_KEY || '').trim();
-const OPENROUTER_API_KEY = String(process.env.OPENROUTER_API_KEY || '').trim();
-const OPENROUTER_MODEL = String(
-  process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-lightning:free'
+const GEMINI_API_KEY = String(
+  process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_STUDIO_API_KEY || ''
 ).trim();
+const GEMINI_MODEL = String(process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite').trim();
 const RECIPE_AI_MAX_PROMPT_CHARS = 2_000;
 const RECIPE_AI_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RECIPE_AI_RATE_LIMIT_MAX_REQUESTS = 20;
@@ -1903,15 +1903,7 @@ async function handleFetchImagePost(req, res, corsHeaders) {
   }
   try {
     const { source } = await fetchAndDecodeImage(targetUrl);
-    const image = sharp(source, { limitInputPixels: 20_000_000 });
-    if (payload.format === 'beer-photo') {
-      const compact = await image.rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 82, effort: 0 }).toBuffer();
-      res.writeHead(200, { ...corsHeaders, 'Content-Type': 'image/webp', 'Content-Length': compact.length });
-      res.end(compact);
-      return;
-    }
-    const png = await image.png().toBuffer();
+    const png = await sharp(source, { limitInputPixels: 20_000_000 }).png().toBuffer();
     writeJsonResponse(res, 200, corsHeaders, { result_base64: png.toString('base64') });
   } catch (error) {
     let host = 'unknown';
@@ -2061,8 +2053,10 @@ function consumeRecipeAiRateLimit(req) {
   return previous.count <= RECIPE_AI_RATE_LIMIT_MAX_REQUESTS;
 }
 
-function extractRecipeAiText(payload) {
-  return String(payload?.choices?.[0]?.message?.content || payload?.choices?.[0]?.delta?.content || '').trim();
+function extractGeminiText(payload) {
+  const parts = payload?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts.map((part) => String(part?.text || '')).join('').trim();
 }
 
 async function handleRecipeAi(req, res, corsHeaders) {
@@ -2076,7 +2070,7 @@ async function handleRecipeAi(req, res, corsHeaders) {
     writeJsonResponse(res, 403, {}, { error: 'origin_not_allowed' });
     return;
   }
-  if (!OPENROUTER_API_KEY) {
+  if (!GEMINI_API_KEY) {
     writeJsonResponse(res, 503, corsHeaders, { error: 'ai_not_configured' });
     return;
   }
@@ -2109,17 +2103,18 @@ async function handleRecipeAi(req, res, corsHeaders) {
   }
 
   const endpoint = new URL(
-    'https://openrouter.ai/api/v1/chat/completions'
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`
   );
   const requestPayload = {
-    model: OPENROUTER_MODEL,
-    messages: [
-      { role: 'system', content: RECIPE_AI_SYSTEM_PROMPT },
-      { role: 'user', content: prompt }
-    ],
-    temperature: 0.35,
-    max_tokens: 16_000,
-    response_format: { type: 'json_object' }
+    system_instruction: {
+      parts: [{ text: RECIPE_AI_SYSTEM_PROMPT }]
+    },
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.35,
+      maxOutputTokens: 16_000,
+      responseMimeType: 'application/json'
+    }
   };
 
   const controller = new AbortController();
@@ -2129,12 +2124,7 @@ async function handleRecipeAi(req, res, corsHeaders) {
     try {
       upstream = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${OPENROUTER_API_KEY}`,
-          'HTTP-Referer': 'https://xn--80ahcljthqi.xn--p1ai/recipes.html',
-          'X-Title': 'Kinosreda Recipes'
-        },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
         body: JSON.stringify(requestPayload),
         signal: controller.signal
       });
@@ -2152,7 +2142,7 @@ async function handleRecipeAi(req, res, corsHeaders) {
       writeJsonResponse(res, upstream.status === 429 ? 429 : 502, corsHeaders, { error: 'ai_upstream_failed', status: upstream.status });
       return;
     }
-    const content = extractRecipeAiText(payload);
+    const content = extractGeminiText(payload);
     if (!content) {
       console.warn('[recipe-ai] upstream returned no text');
       writeJsonResponse(res, 502, corsHeaders, { error: 'ai_empty_response' });
@@ -2161,7 +2151,7 @@ async function handleRecipeAi(req, res, corsHeaders) {
     writeJsonResponse(res, 200, corsHeaders, {
       id: `recipe-${Date.now().toString(36)}`,
       object: 'chat.completion',
-      model: OPENROUTER_MODEL,
+      model: GEMINI_MODEL,
       choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }]
     });
   } finally {
@@ -2823,6 +2813,8 @@ function resolveKinopoiskUnofficialPath(pathname = '') {
   if (path === '/films/search-by-keyword') return '/api/v2.1/films/search-by-keyword';
   if (path === '/films') return '/api/v2.2/films';
   if (path === '/staff') return '/api/v1/staff';
+  const person = path.match(/^\/staff\/([1-9]\d{0,11})$/);
+  if (person) return `/api/v1/staff/${person[1]}`;
   const seasons = path.match(/^\/films\/(\d+)\/seasons$/);
   if (seasons) return `/api/v2.2/films/${seasons[1]}/seasons`;
   const byId = path.match(/^\/films\/(\d+)$/);
@@ -3000,6 +2992,7 @@ function proxyKinopoiskUnofficialRequest(urlObj, req, res, corsHeaders) {
   });
 }
 
+const { findMovieTrailer } = require('./services/movie_trailers');
 const movieCatalog = require('./services/movie_catalog').createMovieCatalog({
   async request(apiPath, params = {}) {
     const url = new URL(apiPath, KINOPOISK_UNOFFICIAL_API_BASE);
@@ -3027,6 +3020,22 @@ async function handleMovieCatalog(urlObj, req, res, corsHeaders) {
     writeJsonResponse(res, 200, corsHeaders, payload);
   } catch (error) {
     writeJsonResponse(res, ['unknown_filter', 'invalid_filter_range'].includes(error.message) ? 400 : 503, corsHeaders, { error: error.message || 'catalog_unavailable' });
+  }
+}
+
+async function handleMovieTrailer(urlObj, req, res, corsHeaders) {
+  if (req.method !== 'GET') return writeJsonResponse(res, 405, corsHeaders, { error: 'method_not_allowed' });
+  const title = (urlObj.searchParams.get('title') || '').trim();
+  const original = (urlObj.searchParams.get('original') || '').trim();
+  const year = urlObj.searchParams.get('year') || '';
+  if (title.length < 1 || title.length > 160 || original.length > 160 || (year && !/^\d{4}$/.test(year))) {
+    return writeJsonResponse(res, 400, corsHeaders, { error: 'invalid_trailer_query' });
+  }
+  try {
+    const trailerUrl = await findMovieTrailer(title, original, year);
+    writeJsonResponse(res, 200, corsHeaders, { trailerUrl });
+  } catch {
+    writeJsonResponse(res, 502, corsHeaders, { error: 'trailer_catalog_unavailable' });
   }
 }
 
@@ -10017,32 +10026,19 @@ function applyBeerMessage(id, name, data, roomName) {
     if(room.boards)supPhysics.releaseSup(room.boards,id);room.users.set(id,user);return{kind:'toilet_state'};
   }
   if(data.type==='toilet_leave'){if(toiletProtocol.releaseToilet(room.toilet,id))return{kind:'toilet_state'};return null;}
-  if(data.type==='sup_claim'||data.type==='sup_input'||data.type==='sup_pose'||data.type==='sup_release'){
+  if(data.type==='sup_claim'||data.type==='sup_input'||data.type==='sup_release'){
     const board=room.boards?.find(b=>b.id===data.boardId);if(!board||board.deleted||!room.openSpace)return{kind:'sup_denied',boardId:data.boardId,reason:'Сапборд недоступен'};
     if(data.type==='sup_claim'){
       if(room.toilet?.owner===id)return{kind:'sup_denied',boardId:board.id,reason:'Сначала выйдите из туалета'};
       if(board.owner&&board.owner!==id)return{kind:'sup_denied',boardId:board.id,reason:'Этот сапборд уже занят'};
-      if(!Number.isFinite(user.x)||supPhysics.supBoardDistance(user.x,user.z,board)>1.8)return{kind:'sup_denied',boardId:board.id,reason:'Подойдите ближе к сапборду'};
-      supPhysics.releaseSup(room.boards,id);board.owner=id;board.inputSeq=0;board.poseSeq=0;board.clientAt=null;board.controlEpoch=(board.controlEpoch||0)+1;board.poseDriven=false;board.predictedInput=false;board.brake=false;board.lastInputAt=Date.now();return{kind:'sup_state'};
+      if(!Number.isFinite(user.x)||Math.hypot(user.x-board.x,user.z-board.z)>3.6)return{kind:'sup_denied',boardId:board.id,reason:'Подойдите ближе к сапборду'};
+      supPhysics.releaseSup(room.boards,id);board.owner=id;board.brake=false;board.lastInputAt=Date.now();return{kind:'sup_state'};
     }
     if(board.owner!==id)return null;
     if(data.type==='sup_release'){supPhysics.releaseSup(room.boards,id);return{kind:'sup_state'};}
-    if(data.type==='sup_pose')return supPhysics.applySupPose(board,data)?{kind:'sup_state',boardId:board.id}:null;
-    if(board.poseDriven)return null;
-    if(Array.isArray(data.inputs)){
-      let budget=.3;
-      for(const cmd of data.inputs.slice(0,20)){
-        if(!Number.isSafeInteger(cmd.seq)||cmd.seq<=(board.inputSeq||0)||!Number.isFinite(cmd.dt)||cmd.dt<=0)continue;
-        const dt=Math.min(.05,cmd.dt,budget);if(dt<=0)break;budget-=dt;
-        board.throttle=Math.max(-1,Math.min(1,Number(cmd.throttle)||0));board.steer=Math.max(-1,Math.min(1,Number(cmd.steer)||0));board.brake=!!cmd.brake;
-        supPhysics.advanceSupBoard(board,dt);board.inputSeq=cmd.seq;
-      }
-      board.predictedInput=true;board.lastInputAt=Date.now();supPhysics.separateSupBoards(room.boards.filter(b=>!b.poseDriven));return{kind:'sup_state',boardId:board.id};
-    }
     board.throttle=Math.max(-1,Math.min(1,Number(data.throttle)||0));board.steer=Math.max(-1,Math.min(1,Number(data.steer)||0));board.brake=!!data.brake;board.lastInputAt=Date.now();return null;
   }
   if (data.type === 'presence') {
-    if(Number.isFinite(data.sentAt))user.sentAt=data.sentAt;if(Number.isSafeInteger(data.seq))user.seq=data.seq;
     for (const key of ['x','y','z','yaw','pitch']) {
       const value = Number(data[key]);
       if (Number.isFinite(value)) user[key] = Math.max(-250, Math.min(250, value));
@@ -10060,7 +10056,6 @@ function applyBeerMessage(id, name, data, roomName) {
       seatKind: ['seat','chair','stool','sofa','folding-chair','hammock'].includes(data.action.seatKind)?data.action.seatKind:null,
       seatHeight: Math.max(.1,Math.min(3,Number(data.action.seatHeight)||.5)),
       gesture: ['drinking','pouring'].includes(data.action.gesture)?data.action.gesture:null,
-      drinkProgress: Math.max(0,Math.min(1,Number(data.action.drinkProgress)||0)),
       held: data.action.held === 'beer' || data.action.held === 'glass' ? data.action.held : null,
       beerKey: data.action.beerKey == null ? null : String(data.action.beerKey).slice(0, 80),
       fill: Number.isFinite(Number(data.action.fill)) ? Math.max(0, Math.min(1, Number(data.action.fill))) : null,
@@ -10106,6 +10101,23 @@ function getBeerState(id, roomName) {
 }
 
 const beerRecognition = createRecognition({ fetchAndDecodeImage, readRequestBody, writeJsonResponse });
+const { createRecipesCatalog } = require('./services/recipes_catalog');
+const recipesCatalog = createRecipesCatalog({ origin: FIREBASE_RTDB_UPSTREAM_ORIGIN, writeJsonResponse });
+const movieTv = require('./services/movie_tv').createMovieTv({
+  firebaseOrigin: FIREBASE_RTDB_UPSTREAM_ORIGIN, readRequestBody, writeJsonResponse,
+  mediaEndpoint: process.env.ALLOHA_NATIVE_MEDIA_ENDPOINT,
+  mediaToken: process.env.ALLOHA_NATIVE_MEDIA_TOKEN,
+  async alloha(id) {
+    const url = new URL(ALLOHA_UPSTREAM_URL);
+    url.searchParams.set('token', ALLOHA_TOKEN);
+    url.searchParams.set('kp', id);
+    const result = await requestAllohaUpstream(url, 'GET');
+    if (result.statusCode < 200 || result.statusCode >= 300) throw new Error('media_provider_unavailable');
+    const payload = parseJsonBufferSafe(kinoboxDecodeCompressedBody(result.body, result.headers['content-encoding']));
+    if (!payload) throw new Error('media_provider_unavailable');
+    return payload;
+  }
+});
 const server = http.createServer((req, res) => {
   const rawOrigin = String(req.headers.origin || '').trim();
   const hasOrigin = Boolean(rawOrigin);
@@ -10125,6 +10137,10 @@ const server = http.createServer((req, res) => {
     return;
   }
   const urlObj = new URL(req.url, 'http://localhost');
+  if (urlObj.pathname.startsWith('/ytm/tv/')) {
+    void movieTv(urlObj, req, res, corsHeaders);
+    return;
+  }
   if(urlObj.pathname==='/beer-room/editor-session'){worldEditorService.handle(req,res);return;}
   // Recover old cached clients that resolved the shelf link relative to /call/.
   if (/^\/call\/beer-shelf\.html$/i.test(urlObj.pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -10265,6 +10281,10 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (urlObj.pathname.startsWith('/ytm/kinopoisk')) {
+    if (urlObj.pathname === '/ytm/kinopoisk/catalog/trailer') {
+      handleMovieTrailer(urlObj, req, res, corsHeaders);
+      return;
+    }
     if (['/ytm/kinopoisk/catalog', '/ytm/kinopoisk/catalog/filters', '/ytm/kinopoisk/catalog/random'].includes(urlObj.pathname)) {
       handleMovieCatalog(urlObj, req, res, corsHeaders);
       return;
@@ -10332,6 +10352,10 @@ const server = http.createServer((req, res) => {
   }
   if (urlObj.pathname === '/upload-image') {
     handleImageUpload(req, res, corsHeaders);
+    return;
+  }
+  if (['/recipe-catalog', '/recipe-detail', '/recipe-thumbnail'].includes(urlObj.pathname)) {
+    recipesCatalog.handle(urlObj, req, res, corsHeaders);
     return;
   }
   if (urlObj.pathname === '/recipe-ai') {
@@ -10673,10 +10697,10 @@ const planningWss = new WebSocket.Server({ noServer: true });
 const planningClients = new Map();
 const firebaseRtdbProxyWss = new WebSocket.Server({ noServer: true });
 
-function broadcast(data, roomName = null, exclude = null) {
+function broadcast(data, roomName = null) {
   const payload = JSON.stringify(data);
   for (const [ws, meta] of clients.entries()) {
-    if (ws===exclude || roomName && meta && meta.room !== roomName) continue;
+    if (roomName && meta && meta.room !== roomName) continue;
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(payload);
     }
@@ -10829,28 +10853,7 @@ firebaseRtdbProxyWss.on('connection', (clientWs, req) => {
   });
 });
 
-setInterval(()=>{
-  if(!supPhysics)return;
-  const now=Date.now();
-  for(const [roomName,room]of state.beerRooms){
-    if(room.toilet&&toiletProtocol.expireToilet(room.toilet,room.users,now))broadcast({type:'toilet_state',toilet:room.toilet},roomName);
-    if(!room.openSpace||!room.boards||!room.users.size)continue;
-    if(!room.boards.some(b=>b.owner||Math.abs(b.speed)>.002))continue;
-    for(const b of room.boards){
-      if(b.owner&&!room.users.has(b.owner))supPhysics.releaseSup(room.boards,b.owner);
-      if(now-(b.lastInputAt||0)>700){b.throttle=b.steer=0;if(b.poseDriven)b.speed=0;}
-      // Current riders publish poses. Only free hulls and legacy clients need
-      // server integration; never execute a rider's old command a second time.
-      if(!b.poseDriven&&(!b.owner||!b.predictedInput)){
-        const elapsed=Math.min(.1,Math.max(0,(now-(room.supTickAt||now-50))/1000));
-        for(let left=elapsed;left>0;left-=.025)supPhysics.advanceSupBoard(b,Math.min(.025,left));
-      }
-    }
-    room.supTickAt=now;
-    supPhysics.separateSupBoards(room.boards.filter(b=>!b.poseDriven));
-    broadcast({type:'sup_state',boards:room.boards.map(supPhysics.publicSupState)},roomName);
-  }
-},50).unref();
+setInterval(()=>{if(!supPhysics)return;const now=Date.now();for(const [roomName,room]of state.beerRooms){if(room.toilet&&toiletProtocol.expireToilet(room.toilet,room.users,now))broadcast({type:'toilet_state',toilet:room.toilet},roomName);if(!room.openSpace||!room.boards||!room.users.size)continue;const moving=room.boards.some(b=>b.owner||Math.abs(b.speed)>.002);if(!moving)continue;for(const b of room.boards){if(b.owner&&!room.users.has(b.owner))supPhysics.releaseSup(room.boards,b.owner);if(now-(b.lastInputAt||0)>700){b.throttle=b.steer=0;}supPhysics.advanceSupBoard(b,.05);}supPhysics.separateSupBoards(room.boards);broadcast({type:'sup_state',boards:room.boards.map(supPhysics.publicSupState)},roomName);}},50).unref();
 
 wss.on('connection', async (ws, req) => {
   const url = new URL(req.url, 'http://localhost');
@@ -10868,31 +10871,29 @@ wss.on('connection', async (ws, req) => {
       let data = null;
       try { data = JSON.parse(raw.toString()); } catch (_) {}
       if(data?.type==='world_edit'){
-       worldEditQueue=worldEditQueue.then(async()=>{
         const requestId=String(data.requestId||'').slice(0,100);
-        const deny=reason=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'world_edit_denied',requestId,reason,worldLayout}));};
-
+        const deny=reason=>ws.send(JSON.stringify({type:'world_edit_denied',requestId,reason,worldLayout}));
+        
         const room=getBeerRoom(roomName);if(data.patch?.id==='utility:toilet'&&room.toilet?.owner){deny('Сначала освободите туалет');return;}
         const board=data.patch?.id?.startsWith('sup:')?room.boards?.find(b=>'sup:'+b.id===data.patch.id):null;
         if(board?.owner){deny('Сначала освободите сапборд');return;}
         if(board&&data.patch.deleted&&[...room.items.values()].some(item=>item.anchor?.boardId===board.id)){deny('Сначала уберите напитки с сапборда');return;}
-        const next={...worldLayout,entries:{...worldLayout.entries}},result=worldProtocol.applyWorldPatch(next,data.patch);
+        const next=structuredClone(worldLayout),result=worldProtocol.applyWorldPatch(next,data.patch);
         if(result.error){deny(result.error);return;}
         if(board){const pose={...board,...result.entry};if(!pose.deleted&&!supPhysics.boardFitsWater(pose.x,pose.z,pose.yaw,pose)){deny('Сапборд должен целиком находиться на воде');return;}}
-        try{await worldEditorService.save(next,result.entry);}catch{deny('Не удалось сохранить расстановку');return;}
+        try{worldEditorService.save(next);}catch{deny('Не удалось сохранить расстановку');return;}
         worldLayout=next;if(data.patch.id.startsWith('terrain:'))worldTerrain.syncTerrainHeights(worldLayout.entries);if(board){Object.assign(board,result.entry,{id:board.id,speed:0,throttle:0,steer:0,brake:true});broadcast({type:'sup_state',boards:room.boards.map(supPhysics.publicSupState)},roomName);}
-        broadcast({type:'world_patch',...result,requestId,author:id},roomName);
-       }).catch(error=>{console.error('[world-edit]',error);if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'world_edit_denied',requestId:String(data.requestId||''),reason:'Не удалось сохранить изменение',worldLayout}));});return;
+        broadcast({type:'world_patch',...result,requestId,author:id},roomName);return;
       }
       const result = applyBeerMessage(id, name, data, roomName);
       if (!result) return;
       if(result.kind==='toilet_denied'){ws.send(JSON.stringify({type:'toilet_denied',reason:result.reason}));}
       else if(result.kind==='toilet_state'){const r=getBeerRoom(roomName);broadcast({type:'toilet_state',toilet:r.toilet},roomName);broadcast({type:'sup_state',boards:r.boards?.map(supPhysics.publicSupState)||[]},roomName);}
       else if(result.kind==='sup_denied'){ws.send(JSON.stringify({type:'sup_denied',boardId:result.boardId,reason:result.reason}));}
-      else if(result.kind==='sup_state'){broadcast({type:'sup_state',boards:getBeerRoom(roomName).boards.filter(b=>!result.boardId||b.id===result.boardId).map(supPhysics.publicSupState)},roomName);}
+      else if(result.kind==='sup_state'){broadcast({type:'sup_state',boards:getBeerRoom(roomName).boards.map(supPhysics.publicSupState)},roomName);}
       else if(result.kind==='world'){broadcast({type:'toilet_state',toilet:getBeerRoom(roomName).toilet},roomName);broadcast({type:'beer_world',open:result.open},roomName);broadcast({type:'sup_state',boards:getBeerRoom(roomName).boards?.map(supPhysics.publicSupState)||[]},roomName);}
       else if (result.kind === 'presence' || result.kind === 'beer_action') {
-        broadcast({ type: result.kind === 'presence' ? 'beer_presence' : 'beer_action', user: result.user }, roomName, result.kind==='presence'?ws:null);
+        broadcast({ type: result.kind === 'presence' ? 'beer_presence' : 'beer_action', user: result.user }, roomName);
       } else if (result.kind === 'placed') {
         broadcast({ type: 'beer_placed', user: result.user, item: result.item }, roomName);
       } else if (result.kind === 'picked') {
@@ -10988,6 +10989,7 @@ planningWss.on('connection', (ws, req) => {
 });
 
 server.listen(LOCAL_SERVER_PORT, LOCAL_SERVER_HOST, () => {
+  recipesCatalog.warm();
   if (process.env.BEER_RECOGNITION_DISABLED !== '1') beerRecognition.warmup();
   console.log(`WS state server on http://${LOCAL_SERVER_HOST}:${LOCAL_SERVER_PORT}`);
   if (YTM_USE_AMNEZIAWG) {

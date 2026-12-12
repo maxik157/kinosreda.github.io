@@ -8,11 +8,14 @@ const collator = new Intl.Collator('ru', { sensitivity: 'base', numeric: true })
 const byTitle = (a, b) => collator.compare(a.info.title, b.info.title);
 const viewPreference = 'kinosreda.backlog.view';
 
-export function mountMovieHub(root, { db, user, events, subscribe, store }) {
+export function mountMovieHub(root, { db, user, events, subscribe, store, videoUrl, tab: initialTab }) {
     const get = selector => root.querySelector(selector);
     const next = get('#movieNext');
     const library = get('#movieLibrary');
     const history = get('#movieHistory');
+    const cinemaPanel = get('#movieCinemaPanel');
+    const catalog = cinemaPanel.querySelector('iframe');
+    const catalogMessages = new AbortController();
     const libraryControls = get('.movie-library-controls');
     const alert = get('#movieHubAlert');
     const filterGroups = get('#movieFilterGroups');
@@ -57,7 +60,7 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
         if (state.group.length) return group();
         const attendees = events()?.[date]?.attendees || {};
         const forDate = profiles.filter(person => Object.hasOwn(attendees, person.name));
-        if (forDate.length && forDate.length <= 3) return forDate;
+        if (forDate.length) return forDate;
         const members = group();
         if (members.length) return members;
         return profiles.filter(person => person.id === user()?.id);
@@ -114,8 +117,25 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
     }
 
     function setTab(selected, focus = false) {
+        if (!tabs.some(item => item.dataset.tab === selected)) selected = 'library';
+        if (selected !== 'cinema' && cinemaPanel.hasAttribute('data-detail-open')) {
+            cinemaPanel.removeAttribute('data-detail-open');
+            sendCatalog({ type: 'video:catalog-dismiss' });
+        }
         tab = selected;
-        next.hidden = tab === 'history';
+        root.dataset.tab = tab;
+        next.hidden = tab !== 'library';
+        if (tab === 'cinema' && !catalog.hasAttribute('src')) {
+            const url = new URL(videoUrl?.() || 'video.html', location.href);
+            url.searchParams.set('catalogEmbed', '1');
+            catalog.src = url.href;
+        }
+        const url = new URL(location.href);
+        if (url.searchParams.get('page') === 'backlog') {
+            if (tab === 'library') url.searchParams.delete('movieTab');
+            else url.searchParams.set('movieTab', tab);
+            if (url.href !== location.href) window.history.replaceState(window.history.state, '', url);
+        }
         root.closest('.content-shell')?.scrollTo({ top: 0, behavior: 'instant' });
         window.MovieSelect?.closeAll();
         for (const item of tabs) {
@@ -263,6 +283,7 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
             acknowledgedPriority = undefined;
         }
         render();
+        if (catalog.hasAttribute('src')) sendCatalogState();
     }
 
     const stopBacklog = subscribe(apply, () => {
@@ -283,6 +304,24 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
         if (!live && raw) notice('Нет связи с Firebase. Сохранение возобновится после подключения.');
     });
 
+    async function watchedMovies() {
+        const username = String(user()?.id || '').trim().toLowerCase().replace(/[^a-z0-9а-яё_-]+/gi, '_').slice(0, 80);
+        let personal = {};
+        if (username && live) {
+            let timer;
+            try {
+                const ref = db.ref(`movieLibrary/${username}/watched`);
+                personal = await Promise.race([
+                    ref.once('value').then(snapshot => snapshot.val() || {}),
+                    new Promise(resolve => { timer = setTimeout(() => resolve({}), 450); })
+                ]);
+            } catch { /* The communal history is already available. */ }
+            finally { clearTimeout(timer); }
+        }
+        return [...new Set([...state.history.map(item => item.movie.info.externalId),
+            ...Object.values(personal).map(item => item?.id)].map(String).filter(id => /^\d+$/.test(id)))];
+    }
+
     async function open(action, id, session) {
         if (action === 'retry') {
             try {
@@ -297,19 +336,72 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
         }
         if (!raw || !user()?.id) return;
         try {
-            if (!dialogs) {
-                const { createDialogs } = await import('./dialogs.mjs');
-                dialogs ||= createDialogs(root, {
-                    state: () => state, user, group, screeningGroup, profiles: () => profiles, notice,
-                    store: writers
-                });
-            }
-            const handler = action === 'add' ? dialogs.lookup : dialogs[action];
+            const controls = await getDialogs();
+            const handler = action === 'add' ? controls.lookup : controls[action];
             if (typeof handler === 'function') handler(id || undefined, session);
         } catch {
             notice('Не удалось открыть окно. Попробуйте ещё раз.');
         }
     }
+
+    async function getDialogs() {
+        if (!dialogs) {
+            const { createDialogs } = await import('./dialogs.mjs');
+            dialogs ||= createDialogs(root, {
+                state: () => state, user, group, screeningGroup, profiles: () => profiles, notice,
+                store: writers, watchedMovies, videoUrl
+            });
+        }
+        return dialogs;
+    }
+
+    function sendCatalog(data) {
+        catalog.contentWindow?.postMessage(data, location.origin);
+    }
+
+    function sendCatalogState() {
+        sendCatalog({ type: 'video:catalog-backlog', ids: state.movies
+            .filter(movie => movie.status !== 'removed' && movie.info.externalId)
+            .map(movie => String(movie.info.externalId)) });
+    }
+
+    window.addEventListener('message', async event => {
+        if (event.origin !== location.origin || event.source !== catalog.contentWindow) return;
+        const { type, id, title, mediaType, open: detailOpen } = event.data || {};
+        if (type === 'video:catalog-ready') return sendCatalogState();
+        if (type === 'video:catalog-detail') {
+            cinemaPanel.toggleAttribute('data-detail-open', detailOpen === true && tab === 'cinema' && !root.closest('[hidden]'));
+            return;
+        }
+        if (tab !== 'cinema' || root.closest('[hidden]') || !/^[1-9]\d{0,11}$/.test(id)) return;
+        if (type === 'video:catalog-play') {
+            const controls = await getDialogs();
+            if (tab === 'cinema' && !root.closest('[hidden]')) controls.playCatalog(id, String(title || '').slice(0, 160));
+        }
+        if (type !== 'video:catalog-add') return;
+        let message = 'Не удалось добавить фильм. Повторите попытку.';
+        try {
+            const userInfo = user();
+            if (!raw || !userInfo?.id || !live) throw new Error('offline');
+            const { details, withTrailer } = await import('./kinopoisk.mjs');
+            const info = await details(id).catch(() => ({
+                title: typeof title === 'string' && title.trim().slice(0, 160),
+                externalId: id,
+                catalogStatus: 'partial'
+            }));
+            if (!info.title) throw new Error('missing_title');
+            info.url ||= `https://www.kinopoisk.ru/${mediaType === 'tv' ? 'series' : 'film'}/${id}/`;
+            const result = await writers.add(await withTrailer(info), userInfo);
+            if (result.saved || result.duplicate) {
+                sendCatalog({ type: 'video:catalog-added', id });
+                notice(result.saved ? `«${info.title}» добавлен в бэклог.` : 'Фильм уже есть в коллекции.');
+                return;
+            }
+        } catch {
+            if (!raw || !live) message = 'Бэклог временно недоступен. Повторите попытку чуть позже.';
+        }
+        sendCatalog({ type: 'video:catalog-add-failed', id, message });
+    }, { signal: catalogMessages.signal });
 
     get('#movieHubAddButton').addEventListener('click', () => open('add'));
     root.addEventListener('click', event => {
@@ -341,12 +433,12 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
         }
     });
     root.addEventListener('error', showImageFallback, true);
-    tabs.forEach(item => item.addEventListener('keydown', event => {
-        const targets = { ArrowLeft: 'library', ArrowRight: 'history', Home: 'library', End: 'history' };
-        if (!targets[event.key]) return;
+    tabs.forEach((item, index) => item.addEventListener('keydown', event => {
+        const targets = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+        if (!Object.hasOwn(targets, event.key)) return;
         event.preventDefault();
         event.stopPropagation();
-        setTab(targets[event.key], true);
+        setTab(tabs[targets[event.key]].dataset.tab, true);
     }));
     get('#movieHubSearch').addEventListener('input', () => {
         library.scrollTo(0, 0);
@@ -372,8 +464,8 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
     bindFilmDrag(library, {
         source: '[data-film-drag]',
         scroller: library,
+        outerScroller: root.closest('.content-shell'),
         horizontal: () => view === 'grid',
-        touchPan: true,
         start(handle) {
             const movie = state.backlog.find(item => item.id === handle.dataset.filmDrag);
             const poster = handle.querySelector('.movie-poster img');
@@ -437,9 +529,12 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
             poster.style.removeProperty('--tilt-y');
         }
     });
-    render();
+    setTab(initialTab || 'library');
     return {
-        show: () => { if (needsRender) render(); },
+        show(selected = tab) {
+            if (selected !== tab) setTab(selected);
+            else if (needsRender) render();
+        },
         eventsChanged: render,
         dispose() {
             stopBacklog?.();
@@ -447,6 +542,8 @@ export function mountMovieHub(root, { db, user, events, subscribe, store }) {
             connected.off();
             railSizes.disconnect();
             nextScreenings?.dispose();
+            catalogMessages.abort();
+            catalog.removeAttribute('src');
         }
     };
 }

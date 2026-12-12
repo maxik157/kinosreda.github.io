@@ -70,7 +70,7 @@
       "Киносреда",
       [
         ["calendar", "Календарь", "calendar", "index.html?page=calendar"],
-        ["backlog", "Бэклог фильмов", "film", "index.html?page=backlog"],
+        ["backlog", "Фильмы", "film", "index.html?page=backlog"],
         ["svc_beer_shelf", "Пивная полка", "beer", "beer-shelf.html"],
       ],
     ],
@@ -92,7 +92,6 @@
         ["svc_board", "Доска", "board", "board.html"],
         ["svc_gallery", "Галерея", "gallery", "gallery.html"],
         ["svc_music", "Музыка", "music", "music.html"],
-        ["svc_video", "Кино", "video", "video.html"],
       ],
     ],
     [
@@ -419,7 +418,9 @@
     section.append(heading, nav);
     scroll.appendChild(section);
   });
-  body.append(trigger, drawer);
+  const triggerSlot = body.querySelector("[data-ks-drawer-trigger-slot]");
+  (triggerSlot || body).append(trigger);
+  body.append(drawer);
   fitDrawerLogo();
   document.fonts?.addEventListener("loadingdone", fitDrawerLogo);
   let lastFocused = null;

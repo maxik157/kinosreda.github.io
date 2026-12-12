@@ -1,6 +1,7 @@
 import { escape, groupAvatars, hero, icon } from './views.mjs';
-import { trailerUrlFor } from './trailer-sources.mjs';
+import { trailerUrlsFor } from './trailer-sources.mjs';
 import { mountTrailer } from './trailer.mjs';
+import { withTrailer } from './kinopoisk.mjs';
 
 const interval = 5000;
 
@@ -24,8 +25,8 @@ export function mountNextScreenings(holder, reducedMotion) {
     let previousMarkup;
     let previousNavigation;
     let previousMembers;
-    let trailer;
-    let trailerHero;
+    const trailers = new Map();
+    const unresolved = new WeakMap();
     let trailerVisible = false;
 
     function canRotate() {
@@ -36,24 +37,40 @@ export function mountNextScreenings(holder, reducedMotion) {
 
     function syncTrailer() {
         if (reducedMotion.matches) {
-            trailer?.dispose();
-            trailer = undefined;
-            trailerHero = undefined;
+            clearTrailers();
             return;
         }
-        const liveHero = reel.children[active]?.firstElementChild;
-        if (trailerHero !== liveHero) {
-            trailer?.dispose();
-            trailer = undefined;
-            trailerHero = undefined;
-        }
+        const current = reel.children[active];
+        const upcoming = reel.children.length > 1 ? reel.children[(active + 1) % reel.children.length] : undefined;
         const playing = trailerVisible && reel.clientWidth > 0 && !document.hidden &&
             !document.body.hasAttribute('data-movie-dialog-open');
-        if (playing && !trailerHero && liveHero?.parentElement.dataset.trailer) {
-            trailerHero = liveHero;
-            trailer = mountTrailer(liveHero, liveHero.parentElement.dataset.trailer);
+        for (const [slide, trailer] of trailers) {
+            if (slide !== current && slide !== upcoming) {
+                trailer.dispose();
+                trailers.delete(slide);
+            } else trailer.setPlaying(playing && slide === current);
         }
-        trailer?.setPlaying(playing);
+        if (!playing) return;
+        for (const slide of [current, upcoming]) {
+            const info = unresolved.get(slide);
+            if (info) {
+                unresolved.delete(slide);
+                void withTrailer(info).then(film => {
+                    if (!film.trailerUrl || slide.parentElement !== reel || signal.aborted) return;
+                    slide.dataset.trailer = JSON.stringify([film.trailerUrl]);
+                    syncTrailer();
+                });
+            }
+            if (!slide?.dataset.trailer || trailers.has(slide)) continue;
+            const trailer = mountTrailer(slide.firstElementChild, JSON.parse(slide.dataset.trailer));
+            trailers.set(slide, trailer);
+            trailer.setPlaying(slide === current);
+        }
+    }
+
+    function clearTrailers() {
+        for (const trailer of trailers.values()) trailer.dispose();
+        trailers.clear();
     }
 
     function syncTimer() {
@@ -180,13 +197,21 @@ export function mountNextScreenings(holder, reducedMotion) {
         const plans = state.next?.date ? state.plans.filter(plan => plan.date === state.next.date) : state.plans.slice(0, 1);
         const lineup = plans.length ? plans.map(plan => ({ plan, movie: state.movies.find(movie => movie.id === plan.movieId) }))
             : [{ movie: null, hasBacklog: state.backlog.length > 0 }];
-        const markup = lineup.map((entry, index) => `<div class="movie-hero-slide" data-film="${escape(entry.movie?.id || '')}"
-            data-trailer="${escape(trailerUrlFor(entry.movie?.info))}">${hero(entry, index === 0)}</div>`).join('');
+        const markup = lineup.map((entry, index) => {
+            const sources = trailerUrlsFor(entry.movie?.info);
+            return `<div class="movie-hero-slide" data-film="${escape(entry.movie?.id || '')}"
+                data-trailer="${sources.length ? escape(JSON.stringify(sources)) : ''}">${hero(entry, index === 0)}</div>`;
+        }).join('');
         if (markup === previousMarkup) return;
 
         const previousId = reel.children[active]?.dataset.film;
         previousMarkup = markup;
+        clearTrailers();
         reel.innerHTML = markup;
+        lineup.forEach(({ movie }, index) => {
+            const slide = reel.children[index];
+            if (movie && !slide.dataset.trailer) unresolved.set(slide, movie.info);
+        });
         const navigation = lineup.length > 1 ? lineup.map(({ movie }, index) =>
             `<button class="movie-hero-dot" type="button" data-hero-slide-to="${index}" aria-label="${escape(movie.info.title)}" title="${escape(movie.info.title)}">
                 <span class="movie-hero-track"><span class="movie-hero-progress"></span></span>
@@ -202,7 +227,7 @@ export function mountNextScreenings(holder, reducedMotion) {
     }
 
     return { render, dispose() {
-        trailer?.dispose();
+        clearTrailers();
         progress?.cancel();
         listeners.abort();
         activity.disconnect();

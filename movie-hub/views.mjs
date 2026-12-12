@@ -1,4 +1,4 @@
-import { average } from './model.mjs';
+import { average, normalize } from './model.mjs';
 
 const paths = {
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -116,6 +116,33 @@ export function participantList(people) {
     </li>`).join('')}</ul>`;
 }
 
+export function filmCredits(info, staff = {}) {
+    const sections = [['directors', 'Режиссура', 'Режиссёр'], ['cast', 'В ролях', 'Актёр']];
+    return sections.map(([key, heading, defaultRole]) => {
+        const credits = staff[key] || [];
+        const saved = values(info[key]).filter(name => typeof name === 'string' && name.trim());
+        const byName = new Map(credits.map(person => [normalize(person.name), person]));
+        const people = saved.length ? saved.map(name => byName.get(normalize(name)) || { name, role: defaultRole }) : credits;
+        if (!people.length) return '';
+        return `<section class="movie-credit-group" data-credits="${key}">
+            <h3>${heading}</h3>
+            <ul class="movie-credit-rail" tabindex="0" aria-label="${heading}">
+            ${people.map(({ name, role, photo }) => {
+                const src = safeUrl(photo);
+                const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('');
+                return `<li class="movie-credit">
+                    <span class="movie-credit-photo" aria-hidden="true">${escape(initials)}
+                        ${src ? `<img src="${escape(src)}" alt="" loading="lazy" decoding="async" draggable="false">` : ''}
+                    </span>
+                    <strong>${escape(name)}</strong>
+                    <span class="movie-credit-role" title="${escape(role)}">${escape(role)}</span>
+                </li>`;
+            }).join('')}
+            </ul>
+        </section>`;
+    }).join('');
+}
+
 export function hero({ movie, plan, hasBacklog }, eager = true) {
     const info = movie?.info;
     const hasPoster = info && (info.localPoster || safeUrl(info.poster || info.thumbnail));
@@ -132,9 +159,10 @@ export function hero({ movie, plan, hasBacklog }, eager = true) {
                 ${values(info.directors).length ? `<div class="movie-hero-director">${escape(values(info.directors).join(', '))} </div>` : ''}
                 ${info.description ? `<p class="movie-hero-description">${escape(info.description)}</p>` : ''}
                 <div class="movie-hero-session"><span>${icon('calendar')}${plan.date ? formatDate(plan.date) : 'Дата не назначена'}</span></div>
-                <div class="movie-actions">${button('Просмотрено', 'check', 'watch', { primary: true, id: movie.id })}
+                <div class="movie-actions">${button('Смотреть', 'play', 'play', { primary: true, id: movie.id })}
                     ${button(plan.date ? 'Перенести' : 'Назначить дату', 'calendar', 'schedule', { id: movie.id })}
                     ${button('Заменить фильм', 'swap', 'replace', { iconOnly: true, id: movie.id })}
+                    ${button('Отметить просмотренным', 'check', 'watch', { iconOnly: true, id: movie.id })}
                     ${button('Подробнее', 'info', 'details', { iconOnly: true, id: movie.id })}</div>
             ` : `<div class="movie-actions">${button(hasBacklog ? 'Выбрать фильм' : 'Добавить фильм', hasBacklog ? 'arrow' : 'plus', hasBacklog ? 'replace' : 'add', { primary: true })}</div>`}
         </div>
@@ -153,6 +181,7 @@ export function galleryTile(movie) {
             <button class="movie-tile-title" type="button" data-action="details" data-id="${escape(id)}">${escape(info.title)}</button>
             ${metadata || interrupted ? `<div class="movie-tile-facts">${metadata}${interrupted ? ` ${metadata ? '· ' : ''}Не досмотрели` : ''}</div>` : ''}
             ${info.description ? `<p class="movie-tile-description">${escape(info.description)}</p>` : ''}
+            ${button('Смотреть', 'play', 'play', { id })}
         </div>
         <div class="movie-tile-actions">
             ${button('Запланировать фильм', 'calendar', 'schedule', { iconOnly: true, id })}
@@ -185,7 +214,10 @@ export function historyRow(session, profiles, group, user) {
                     <b aria-label="${person.score == null ? 'Ждём оценку' : formatNumber(person.score)}">${formatNumber(person.score)}</b>
                 </li>`).join('')}</ul>` : ''}
             </div>
-            ${button(actionLabel, canRate ? 'star' : 'arrow', canRate ? 'rate' : 'details', { id: movie.id, session: session.id })}
+            <div class="movie-actions">
+                ${button('Смотреть', 'play', 'play', { id: movie.id, session: session.id })}
+                ${button(actionLabel, canRate ? 'star' : 'arrow', canRate ? 'rate' : 'details', { id: movie.id, session: session.id })}
+            </div>
         </div>
     </article>`;
 }

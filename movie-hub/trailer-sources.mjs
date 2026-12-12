@@ -21,16 +21,21 @@ const filmRuTrailers = {
     281869: '1627097/Sex-And-The-City.mp4',
     484791: '50974990/method.mp4',
     570402: '18624735/Avatar%EF%BC%9A_Fire_and_Ash_%EF%BD%9C_Official_Trailer.mp4',
+    739642: '3074966/Everest-Trailer-rus.mp4',
     1378893: '50762861/Bugonia-Trailer.mp4',
+    464475: '50497185/uKNgeS1A5Ik9jWws.mp4',
+    4922904: '50263389/Saltburn___Official_Trailer.mp4',
     5096161: '50478612/BlackBerry-trailer-rus.mp4',
     5437094: '50742419/One_Battle_After_Another___Official_Trailer.mp4',
+    5452841: '51080620/Backrooms-Trailer-rus-final.mp4',
     6636327: '51182446/sisu-2-trailer-1.mp4',
-    7605770: '51051955/sirat-trailer-rus.mp4'
+    7605770: '51051955/sirat-trailer-rus.mp4',
+    9996729: '51232044/kombucha-season-1-trailer-1.mp4',
+    10355286: '51162182/Obsession-Trailer-rus.mp4'
 };
 
-export function trailerUrlFor(info) {
+export function trailerUrlsFor(info) {
     const saved = String(info?.trailerUrl || '').trim();
-    if (saved && /^https:\/\//i.test(saved)) return saved;
     const path = Object.hasOwn(filmRuTrailers, info?.externalId) ? filmRuTrailers[info.externalId] : '';
-    return path ? `https://www.film.ru/sites/default/files/trailers/${path}` : '';
+    return [...new Set([/^https:\/\//i.test(saved) ? saved : '', path ? `https://www.film.ru/sites/default/files/trailers/${path}` : ''].filter(Boolean))];
 }

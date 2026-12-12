@@ -6,7 +6,7 @@ function trailerSegments(duration) {
     });
 }
 
-export function mountTrailer(hero, url) {
+export function mountTrailer(hero, urls) {
     const layer = document.createElement('div');
     layer.className = 'movie-hero-trailer';
     layer.setAttribute('aria-hidden', 'true');
@@ -33,6 +33,8 @@ export function mountTrailer(hero, url) {
     let frame;
     let shown = false;
     let needsGesture = false;
+    let sourceIndex = 0;
+    let sourceTimer;
 
     function crop() {
         const { clientWidth: width, clientHeight: height } = layer;
@@ -54,6 +56,7 @@ export function mountTrailer(hero, url) {
 
     function dispose() {
         if (signal.aborted) return;
+        clearTimeout(sourceTimer);
         cancelFrame();
         events.abort();
         size.disconnect();
@@ -64,21 +67,45 @@ export function mountTrailer(hero, url) {
         layer.remove();
     }
 
+    function loadSource() {
+        clearTimeout(sourceTimer);
+        cancelFrame();
+        segments = undefined;
+        index = 0;
+        seeking = false;
+        shown = false;
+        needsGesture = false;
+        video.classList.remove('is-visible');
+        hero.classList.remove('movie-hero--trailer');
+        video.src = urls[sourceIndex];
+        if (sourceIndex + 1 < urls.length) sourceTimer = setTimeout(useFallback, 4200);
+    }
+
+    function useFallback() {
+        if (sourceIndex + 1 === urls.length) return dispose();
+        sourceIndex++;
+        loadSource();
+    }
+
     function play() {
         if (!playing || signal.aborted || playRequest || needsGesture || !video.paused) return;
         video.muted = true;
+        const source = sourceIndex;
         playRequest = video.play().catch(error => {
+            if (source !== sourceIndex || signal.aborted) return;
             if (error.name === 'NotAllowedError') needsGesture = true;
-            if (error.name === 'NotSupportedError') dispose();
+            if (error.name === 'NotSupportedError') useFallback();
         }).finally(() => {
             playRequest = undefined;
             if (!playing) video.pause();
+            else if (source !== sourceIndex) play();
         });
     }
 
     function showFrame(time) {
         if (shown || !playing || video.paused || !segments || seeking || video.seeking || video.readyState < 2 || time < segments[index].start - .08) return;
         shown = true;
+        clearTimeout(sourceTimer);
         video.classList.add('is-visible');
         hero.classList.add('movie-hero--trailer');
     }
@@ -98,14 +125,15 @@ export function mountTrailer(hero, url) {
     }
 
     video.addEventListener('loadedmetadata', () => {
-        if (!Number.isFinite(video.duration) || video.duration < 5) return dispose();
+        if (!Number.isFinite(video.duration) || video.duration < 5) return useFallback();
         segments = trailerSegments(video.duration);
         crop();
         seek();
         play();
     }, { signal });
-    video.addEventListener('error', dispose, { signal });
+    video.addEventListener('error', () => { if (video.error) useFallback(); }, { signal });
     video.addEventListener('seeked', () => {
+        clearTimeout(sourceTimer);
         seeking = false;
         play();
         watchFrame();
@@ -130,7 +158,7 @@ export function mountTrailer(hero, url) {
     document.addEventListener('pointerup', retryFromGesture, { signal });
     document.addEventListener('touchend', retryFromGesture, { signal, passive: true });
     document.addEventListener('keydown', retryFromGesture, { signal });
-    video.src = url;
+    loadSource();
 
     return {
         setPlaying(value) {

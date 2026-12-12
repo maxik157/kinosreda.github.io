@@ -254,7 +254,8 @@ export function mountCalendar(root, app, { date, status, watch }) {
 
     bindFilmDrag(root, {
         source: '[data-calendar-drag]',
-        scroller: dialogBody,
+        scroller: pool,
+        outerScroller: dialogBody,
         start: handle => !pending && source(handle.dataset.calendarDrag),
         locate: (hit, x, y, film) => {
             if (film.version && hit && backlog.contains(hit) && (film.date || hit.closest('.movie-calendar-backlog-target'))) {

@@ -4,6 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Кино — Киносреда</title>
+  <script>
+    const videoRoute = new URLSearchParams(location.search);
+    if (/^[1-9]\d*$/.test(videoRoute.get('playerFilm') || '')) {
+      document.documentElement.classList.add('video-playback-only', 'ks-shell-ready');
+    } else if (videoRoute.get('catalogEmbed') === '1' && window.parent !== window) {
+      document.documentElement.classList.add('video-catalog-embed');
+    }
+  </script>
   <link rel="icon" type="image/svg+xml" href="assets/kinosreda-favicon.svg">
     <style id="ks-shell-preboot-style">html:not(.ks-shell-ready) body { visibility: hidden !important; }</style>
     <link rel="preload" as="style" href="kinosreda-shell.css?v=20261105movies">
@@ -1625,7 +1633,30 @@
     }
   </style>
     <link rel="stylesheet" href="kinosreda-shell.css?v=20261105movies">
-    <link rel="stylesheet" href="movie-catalog.css?v=20261108random2">
+    <link rel="stylesheet" href="movie-catalog.css?v=20261209edge">
+    <style>
+      html.video-playback-only, html.video-playback-only body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: #000;
+      }
+      .video-playback-only body > :not(#playerStage) { display: none !important; }
+      .video-playback-only body #playerStage {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+        place-items: center;
+        overflow: hidden;
+        background: #000;
+      }
+      .video-playback-only #playerHost { width: 100%; height: 100%; aspect-ratio: auto; }
+      .video-playback-only #playerEnterBtn { display: none; }
+      .video-playback-only #statusBox { text-align: center; }
+      .video-playback-only #statusBox button { margin-top: 12px; }
+      #backlogFilmBtn[hidden] { display: none !important; }
+    </style>
     <script src="/vendor/firebase-9.22.0/firebase-app-compat.js"></script>
     <script src="/vendor/firebase-9.22.0/firebase-database-compat.js"></script>
     <script src="/firebase-rtdb-rf-bypass.js?v=20261105movies"></script>
@@ -1664,7 +1695,7 @@
             <div class="mode-switch" id="modeSwitch" aria-hidden="true"></div>
             <div class="catalog-actions">
               <div class="collection-tabs" role="tablist" aria-label="Коллекции">
-                <button class="collection-tab active" type="button" data-collection="catalog" role="tab" aria-selected="true" title="Каталог">Каталог</button>
+                <button class="collection-tab active" type="button" data-collection="catalog" role="tab" aria-selected="true" aria-label="Каталог" title="Каталог"><svg class="collection-grid-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><span class="collection-catalog-label">Каталог</span></button>
                 <button class="collection-tab" type="button" data-collection="favorites" role="tab" aria-selected="false" aria-label="Избранное" title="Избранное"><span aria-hidden="true">♡</span><span class="collection-label">Избранное</span></button>
                 <button class="collection-tab" type="button" data-collection="watched" role="tab" aria-selected="false" aria-label="Просмотренное" title="Просмотренное"><span aria-hidden="true">✓</span><span class="collection-label">Просмотренное</span></button>
               </div>
@@ -1779,12 +1810,15 @@
       </div>
       <div class="film-player" id="filmPlayer"></div>
       <div class="fullscreen-actions"><button class="toolbar-btn fullscreen-action" id="favoriteBtn" type="button">♡ В избранное</button><button class="toolbar-btn fullscreen-action" id="watchedBtn" type="button">○ В просмотренное</button><button class="toolbar-btn fullscreen-action" id="fullscreenPlayBtn" type="button"><svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5a1 1 0 0 1 1.5-.86l10 6.5a1 1 0 0 1 0 1.72l-10 6.5A1 1 0 0 1 8 18.5z" fill="currentColor"/></svg><span>Смотреть</span></button></div>
+      <p class="catalog-backlog-status" id="catalogBacklogStatus" role="status"></p>
     </div>
   </section>
 
   <script src="movie-select.js?v=20261105d"></script>
   <script>
     const urlParams = new URLSearchParams(window.location.search);
+    const playbackId = document.documentElement.classList.contains("video-playback-only") ? urlParams.get("playerFilm") : "";
+    const embeddedCatalog = document.documentElement.classList.contains("video-catalog-embed");
     const DEFAULT_PROXY_BASE = "https://realtime.xn--80ahcljthqi.xn--p1ai";
     const queryProxyBase = String(urlParams.get("proxy_base") || "").trim().replace(/\/+$/, "");
     function isLocalLikeOrigin(rawUrl) {
@@ -2068,6 +2102,14 @@
     const favoriteBtnEl = document.getElementById("favoriteBtn");
     const watchedBtnEl = document.getElementById("watchedBtn");
     const fullscreenPlayBtnEl = document.getElementById("fullscreenPlayBtn");
+    const backlogFilmBtn = document.createElement("button");
+    backlogFilmBtn.id = "backlogFilmBtn";
+    backlogFilmBtn.className = "toolbar-btn fullscreen-action";
+    backlogFilmBtn.type = "button";
+    if (embeddedCatalog) fullscreenPlayBtnEl.after(backlogFilmBtn);
+    const catalogBacklogStatus = document.getElementById("catalogBacklogStatus");
+    let backlogIds = new Set();
+    const pendingBacklog = new Set();
     const randomizerState = { result: null, busy: false, sequence: 0, controller: null, animation: null, pool: [], poolKey: '', used: new Set(), page: 0, hasMore: true, returnAfterFilm: false, scrollTop: 0 };
     let resultsTopThreshold = Infinity;
     const TV_ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
@@ -2512,11 +2554,16 @@
     }
 
     function showStatus(title, text, loading = false) {
+      if (playbackId) {
+        title = loading ? "Подключаем плеер" : "Плеер недоступен";
+        text = loading ? "" : "Источник пока не предоставил видео.";
+      }
       statusBoxEl.innerHTML = `
         <div>
           ${loading ? '<div class="loader"></div>' : ""}
           <strong>${escapeHtml(title)}</strong>
           <div>${escapeHtml(text)}</div>
+          ${playbackId && !loading ? '<button class="toolbar-btn" type="button" data-player-retry>Повторить</button>' : ""}
         </div>
       `;
       statusBoxEl.classList.remove("hidden");
@@ -3262,7 +3309,9 @@
         <div class="randomizer-meta">${meta.map(value => `<span>${escapeHtml(value)}</span>`).join("")}</div>
         <p>${escapeHtml(card.genres?.slice(0, 2).join(", ") || "")}</p>
         <div class="randomizer-ratings">${randomizerRatings(card)}</div>
-        <button type="button" class="randomizer-details">Открыть фильм <span aria-hidden="true">↗</span></button></div></article>`;
+        <div class="randomizer-card-actions"><button type="button" class="randomizer-details">Открыть фильм <span aria-hidden="true">↗</span></button>
+        ${embeddedCatalog ? '<button class="toolbar-btn" type="button" data-random-backlog></button>' : ''}</div></div></article>`;
+      syncBacklogButtons();
       randomizerResultEl.classList.add("is-visible");
       randomizerResultEl.querySelectorAll("img").forEach(image => {
         image.addEventListener("error", () => { image.src = buildPosterFallback(card.title); }, { once: true });
@@ -3419,6 +3468,7 @@
       fullscreenDescriptionEl.textContent = card.details?.overview || card.overview || "Описание отсутствует.";
       fullscreenExtraEl.innerHTML = card.mediaType === "tv" && card.details?.seasons ? `<div>Сезоны и эпизоды<strong>${card.details.seasons} сез. · ${card.details.episodes || "—"} эп.</strong></div>` : "";
       renderFilmPeople(card);
+      syncBacklogButtons();
       favoriteBtnEl.classList.toggle("active", favorite); favoriteBtnEl.textContent = favorite ? "♥ В избранном" : "♡ В избранное";
       if (watchedBtnEl) {
         watchedBtnEl.classList.toggle("active", watched);
@@ -3478,6 +3528,7 @@
       playerRequestSeq++;
       fullscreenPlayBtnEl.disabled = false;
       fullscreenPlayBtnEl.innerHTML = PLAY_BUTTON_HTML;
+      catalogBacklogStatus.textContent = "";
       fullscreenFilmEl.classList.remove("is-playing");
       document.getElementById("fullscreenInfo").inert = false;
       state.selectedCard = card; filmOrigin = origin;
@@ -3490,8 +3541,9 @@
       fullscreenFilmEl.inert = false;
       document.querySelector(".page").inert = true;
       document.body.classList.add("film-fullscreen-open");
+      if (embeddedCatalog) window.parent.postMessage({ type: "video:catalog-detail", open: true }, location.origin);
       const source = origin?.querySelector(".movie-poster");
-      if (source) {
+      if (source && !embeddedCatalog) {
         fullscreenPosterEl.style.opacity = "0";
         animatePoster(source.getBoundingClientRect(), fullscreenPosterEl.getBoundingClientRect(), source.currentSrc || source.src, () => { fullscreenPosterEl.style.opacity = "1"; });
       } else fullscreenPosterEl.style.opacity = "1";
@@ -3502,7 +3554,7 @@
       detailSelection++;
       playerRequestSeq++;
       const source = filmOrigin?.querySelector(".movie-poster");
-      if (source?.isConnected) {
+      if (source?.isConnected && !embeddedCatalog) {
         const target = source.getBoundingClientRect();
         if (target.bottom > 0 && target.top < innerHeight) {
           const from = posterFlight?.getBoundingClientRect() || fullscreenPosterEl.getBoundingClientRect();
@@ -3513,6 +3565,7 @@
       fullscreenFilmEl.classList.remove("is-open"); fullscreenFilmEl.setAttribute("aria-hidden", "true"); fullscreenFilmEl.inert = true;
       document.querySelector(".page").inert = false;
       document.body.classList.remove("film-fullscreen-open");
+      if (embeddedCatalog) window.parent.postMessage({ type: "video:catalog-detail", open: false }, location.origin);
       if (!state.playerDetached) { playerHostEl.replaceChildren(); state.selectedSourceUrl=""; }
       const playerPanel = document.querySelector(".player-panel");
       if (playerPanel?.parentElement?.id === "filmPlayer") layoutRootEl.append(playerPanel);
@@ -4441,6 +4494,10 @@
     randomizerBackdropEl?.addEventListener("click", () => setRandomizerOpen(false));
     randomizerFormEl?.addEventListener("submit", event => { event.preventDefault(); pickRandomFilm(); });
     randomizerResultEl?.addEventListener("click", event => {
+      if (event.target.closest("[data-random-backlog]")) {
+        if (!randomizerState.busy) addCatalogFilm(randomizerState.result);
+        return;
+      }
       if (!event.target.closest(".randomizer-poster-button, .randomizer-details")) return;
       if (!randomizerState.result || randomizerState.busy) return;
       randomizerState.returnAfterFilm = true;
@@ -4493,9 +4550,14 @@
     });
 
     fullscreenCloseBtnEl.addEventListener("click", closeFullscreenFilm);
+    backlogFilmBtn.addEventListener("click", () => addCatalogFilm(state.selectedCard));
     favoriteBtnEl.addEventListener("click", () => toggleMovieLibrary("favorites", state.selectedCard));
     watchedBtnEl?.addEventListener("click", () => toggleMovieLibrary("watched", state.selectedCard));
     fullscreenPlayBtnEl.addEventListener("click", async () => {
+      if (embeddedCatalog && state.selectedCard) {
+        sendCatalogFilm("video:catalog-play", state.selectedCard);
+        return;
+      }
       if (fullscreenFilmEl.classList.contains("is-playing")) {
         playerRequestSeq++;
         playerHostEl.replaceChildren();
@@ -4539,6 +4601,11 @@
 
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
+        if (playbackId && window.parent !== window) {
+          window.parent.postMessage({ type: "video:close-backlog-player" }, location.origin);
+          event.preventDefault();
+          return;
+        }
         if (document.querySelector(".movie-select-portal.is-open")) { window.MovieSelect.closeAll(); event.preventDefault(); return; }
         if (!randomizerDialogEl?.hidden) { setRandomizerOpen(false); event.preventDefault(); return; }
         if (filterPanelEl.classList.contains("is-open")) { setFilterPanelOpen(false); event.preventDefault(); return; }
@@ -4585,6 +4652,21 @@
     window.addEventListener("message", (event) => {
       const data = event && event.data ? event.data : null;
       if (!data || typeof data !== "object") return;
+      if (embeddedCatalog && event.source === window.parent && event.origin === location.origin) {
+        if (data.type === "video:catalog-dismiss") closeFullscreenFilm();
+        if (data.type === "video:catalog-backlog" && Array.isArray(data.ids)) {
+          backlogIds = new Set(data.ids.map(String));
+          syncBacklogButtons();
+        }
+        if (data.type === "video:catalog-added" || data.type === "video:catalog-add-failed") {
+          const id = String(data.id);
+          pendingBacklog.delete(id);
+          if (data.type === "video:catalog-added") backlogIds.add(id);
+          if (data.message && String(state.selectedCard?.id) === id) catalogBacklogStatus.textContent = data.message;
+          if (data.message && String(randomizerState.result?.id) === id) randomizerHintEl.textContent = data.message;
+          syncBacklogButtons();
+        }
+      }
       if (data.type === "video:host-docked" && state.playerDetached && state.detachedMode === "host") {
         state.playerDetached = false;
         state.detachedMode = "";
@@ -4649,23 +4731,93 @@
       setDetachButtonState();
     });
 
-    renderProviderSwitch();
-    setDetachButtonState();
-    updatePlayerEnterButtonState();
-    initTvTextInputActivation();
-    ensureTvBackHistoryGuard();
-    initCustomSelects();
-    initMovieLibrary();
-    loadFilterOptions();
+    function sendCatalogFilm(type, card) {
+      window.parent.postMessage({ type, id: String(card.id), title: card.title, mediaType: card.mediaType }, location.origin);
+    }
 
-    search("");
-    requestAnimationFrame(() => {
-      if (isAndroidTv) {
-        focusElementForTv(searchBtnEl || modeSwitchEl.querySelector(".mode-btn.active") || searchInputEl);
-        return;
+    function addCatalogFilm(card) {
+      if (!embeddedCatalog || !card) return;
+      const id = String(card.id);
+      if (!/^[1-9]\d{0,11}$/.test(id) || pendingBacklog.has(id) || backlogIds.has(id)) return;
+      pendingBacklog.add(id);
+      catalogBacklogStatus.textContent = "";
+      randomizerHintEl.textContent = "";
+      syncBacklogButtons();
+      sendCatalogFilm("video:catalog-add", card);
+    }
+
+    function syncBacklogButtons() {
+      if (!embeddedCatalog) return;
+      for (const [button, card] of [[backlogFilmBtn, state.selectedCard],
+        [randomizerResultEl.querySelector("[data-random-backlog]"), randomizerState.result]]) {
+        if (!button || !card) continue;
+        const id = String(card.id);
+        const pending = pendingBacklog.has(id);
+        const saved = backlogIds.has(id);
+        button.disabled = pending || saved;
+        button.textContent = saved ? "В коллекции" : pending ? "Добавляем…" : "+ В бэклог";
       }
-      focusElementForTv(searchInputEl);
-    });
+    }
+
+    if (playbackId) {
+      document.body.append(stageEl);
+      statusBoxEl.setAttribute("role", "status");
+      const start = () => loadBalancerSources(playbackId, { providerId: "alloha", allowFallback: false });
+      statusBoxEl.addEventListener("click", event => {
+        if (event.target.closest("[data-player-retry]")) start();
+      });
+      if (window.parent !== window) {
+        let lastMovement = 0;
+        const activity = () => {
+          if (performance.now() - lastMovement < 160) return;
+          lastMovement = performance.now();
+          window.parent.postMessage({ type: "video:playback-activity" }, location.origin);
+        };
+        for (const name of ["pointermove", "pointerdown", "pointerover"]) {
+          document.addEventListener(name, activity, { passive: true });
+        }
+      }
+      start();
+    } else {
+      renderProviderSwitch();
+      setDetachButtonState();
+      updatePlayerEnterButtonState();
+      initTvTextInputActivation();
+      ensureTvBackHistoryGuard();
+      initCustomSelects();
+      initMovieLibrary();
+      if (embeddedCatalog) window.parent.postMessage({ type: "video:catalog-ready" }, location.origin);
+      if (embeddedCatalog) {
+        searchInputEl.placeholder = "Найти фильм";
+        searchInputEl.setAttribute("aria-label", "Найти фильм или сериал");
+        searchBtnEl.setAttribute("aria-label", "Искать");
+        searchBtnEl.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>';
+        const tilt = matchMedia("(pointer: fine) and (prefers-reduced-motion: no-preference)");
+        resultsEl.addEventListener("pointermove", event => {
+          const card = event.target.closest(".movie-card");
+          if (!tilt.matches || !card) return;
+          const bounds = card.getBoundingClientRect();
+          card.style.setProperty("--poster-x", `${4 - (event.clientY - bounds.top) / bounds.height * 8}deg`);
+          card.style.setProperty("--poster-y", `${(event.clientX - bounds.left) / bounds.width * 12 - 6}deg`);
+        });
+        resultsEl.addEventListener("pointerout", event => {
+          const card = event.target.closest(".movie-card");
+          if (!card || card.contains(event.relatedTarget)) return;
+          card.style.removeProperty("--poster-x");
+          card.style.removeProperty("--poster-y");
+        });
+      }
+      loadFilterOptions();
+      search("");
+      requestAnimationFrame(() => {
+        if (embeddedCatalog) return;
+        if (isAndroidTv) {
+          focusElementForTv(searchBtnEl || modeSwitchEl.querySelector(".mode-btn.active") || searchInputEl);
+          return;
+        }
+        focusElementForTv(searchInputEl);
+      });
+    }
   </script>
 </body>
 </html>
