@@ -904,8 +904,18 @@
       </div>
       <button type="button" id="saveAvatar" class="avatar-save">Выбрать</button>
     </dialog>
-    <script src="./vendor/firebase-9.22.0/firebase-app-compat.js"></script>
-    <script src="./vendor/firebase-9.22.0/firebase-database-compat.js"></script>
+    <script>
+      // Ordered classic scripts, independent of the 3D module graph.
+      window.roomCatalogScripts = Promise.all(["app", "database"].map(name =>
+        new Promise(resolve => {
+          const script = document.createElement("script");
+          script.async = false;
+          script.src = `./vendor/firebase-9.22.0/firebase-${name}-compat.js`;
+          script.onload = script.onerror = resolve;
+          document.head.append(script);
+        })
+      ));
+    </script>
     <script type="importmap">
 {
   "imports": {
@@ -928,6 +938,17 @@
   }
 }
     </script>
+    <link rel="modulepreload" href="./three.module.js" />
+    <link rel="modulepreload" href="./GLTFLoader.js" />
+    <link rel="modulepreload" href="./BufferGeometryUtils.js" />
+    <link rel="modulepreload" href="./beer-room-outdoors.mjs" />
+    <link rel="modulepreload" href="./beer-room-world-objects.mjs?v=20261114directmotion2" />
+    <link rel="modulepreload" href="./beer-room-editor-props.mjs?v=20261114directmotion2" />
+    <link rel="modulepreload" href="./beer-room-forest.mjs" />
+    <link rel="modulepreload" href="./beer-room-landscape.mjs" />
+    <link rel="modulepreload" href="./beer-room-terrain.mjs?v=20261114directmotion2" />
+    <link rel="preload" as="image" crossorigin href="./assets/textures/wood-floor.jpg" />
+    <link rel="preload" as="image" crossorigin href="./assets/textures/stucco-wall.jpg" />
     <script type="module">
       import * as THREE from "./three.module.js";
       import { barSite } from "./beer-room-site.mjs";
@@ -956,7 +977,7 @@
       import {
         createSceneStartup,
         trackSceneLoads,
-      } from "./beer-room-startup.mjs";
+      } from "./beer-room-startup.mjs?v=20261215frame";
       import {createShelfDetail} from "./beer-room-shelf-detail.mjs";
 
       const firebaseConfig = {
@@ -978,11 +999,8 @@
         loader = $("roomLoader"),
         toast = $("roomToast"),
         onlineStatus = $("roomOnline");
-      const sceneLoads = trackSceneLoads(THREE.DefaultLoadingManager),
-        startupFlags = { worldReady: false, catalogueReady: false };
-      let startup,
-        playerSave,
-        retryPending = 0;
+      const sceneLoads = trackSceneLoads(THREE.DefaultLoadingManager);
+      let startup, playerSave;
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x08090d);
       scene.fog = new THREE.Fog(0x181918, 16, 36);
@@ -1017,8 +1035,7 @@
       let activeTextureLoads = 0;
       const beerModels = new Map(),
         beers = new Map();
-      let pendingTextures = 0,
-        selected = null,
+      let selected = null,
         entered = true,
         toastTimer = 0,
         hovered = null;
@@ -1078,7 +1095,6 @@
           environment.prepareOutdoors();
           worldEditor.update(0);
           playerSave.restore();
-          startupFlags.worldReady = true;
           online.sendPresence(true);
         },
         onWorldLayout: (s) => worldEditor.receive(s),
@@ -1575,10 +1591,6 @@
         disposeModel(model);
         renderer.shadowMap.needsUpdate = true;
       }
-      function textureJobDone(generation) {
-        if (generation !== packageGeneration) return;
-        pendingTextures = Math.max(0, pendingTextures - 1);
-      }
       function drainTextureQueue() {
         while (activeTextureLoads < 6 && textureQueue.length) {
           const job = textureQueue.shift();
@@ -1605,15 +1617,12 @@
                 const attempt = (job.beer.loadAttempts || 0) + 1;
                 job.beer.loadAttempts = attempt;
                 if (attempt <= 5) {
-                  retryPending++;
                   setTimeout(
                     () => {
-                      retryPending--;
                       if (
                         job.generation === packageGeneration &&
                         beerModels.get(job.beer.key) === job.model
                       ) {
-                        pendingTextures++;
                         enqueueBeerTexture(job.beer, job.model, job.index);
                       }
                     },
@@ -1624,7 +1633,6 @@
             })
             .finally(() => {
               activeTextureLoads--;
-              textureJobDone(job.generation);
               drainTextureQueue();
             });
         }
@@ -1652,7 +1660,6 @@
           rotation: model.rotation.clone(),
         });
         enqueueBeerTexture(beer, model, index);
-        worldEditor.registry?.syncContents();
       }
       function renderBeers(list) {
         const displayed = list.slice(0, shelfCapacity);
@@ -1684,10 +1691,10 @@
             });
           } else {
             while (occupied.has(freeSlot)) freeSlot++;
-            if (beer.imageUrl) pendingTextures++;
             placeBeer(beer, freeSlot++);
           }
         }
+        worldEditor.registry?.syncContents();
         status.classList.add("is-ready");
         status.querySelector("span").textContent =
           displayed.length < list.length
@@ -1743,7 +1750,6 @@
           const beer = beers.get(model.userData.beerKey);
           if (beer?.packageError) {
             beer.loadAttempts = 0;
-            pendingTextures++;
             enqueueBeerTexture(beer, model, model.userData.catalogIndex);
           }
         }
@@ -2246,10 +2252,10 @@
         camera.layers.set(0);
         environment.update(dt);
         campSettings.update(dt);
-        startup?.update();
         if (startup?.state.revealed) playerSave.update(dt);
         renderer.autoClear = true;
         renderer.render(scene, camera);
+        startup.update();
         if (inView) {
           const background = scene.background;
           scene.background = null;
@@ -2289,28 +2295,15 @@
       $("sipGlass").addEventListener("click", () => hand.beginDrink());
       $("placeGlass").addEventListener("click", () => hand.putHeld());
       controls.pause();
-      // Slow artwork can finish in the background after the room is ready.
-      const waitForPackagesUntil = performance.now() + 12000;
+      // Give the shared layout first chance to position the player. Late
+      // snapshots still apply, but restore() never teleports an active player.
+      const offlineStart = setTimeout(() => playerSave.restore(), 1500);
       startup = createSceneStartup({
         app,
         loader,
-        renderer,
-        scene,
-        camera,
-        ready: () =>
-          startupFlags.worldReady &&
-          startupFlags.catalogueReady &&
-          hand.loaded &&
-          sceneLoads.pending === 0 &&
-          ((pendingTextures === 0 &&
-            activeTextureLoads === 0 &&
-            textureQueue.length === 0 &&
-            retryPending === 0) ||
-            performance.now() >= waitForPackagesUntil) &&
-          Math.abs(environment.progress - (environment.open ? 1 : 0)) <
-            0.0001 &&
-          (!environment.open || environment.outdoors.lake.stats.bakeCount > 0),
+        ready: () => playerSave.restored && !renderer.getContext().isContextLost(),
         onReveal: () => {
+          clearTimeout(offlineStart);
           controls.enable();
           playerSave.save();
           online.sendPresence(true);
@@ -2363,37 +2356,22 @@
           })),
       };
       animate();
-      let cachedCatalog = false;
       try {
         const saved = localStorage.getItem("kinosreda-room-catalog");
-        if (saved) {
-          syncSnapshot(JSON.parse(saved));
-          cachedCatalog = true;
-        }
+        if (saved) syncSnapshot(JSON.parse(saved));
       } catch {}
-      function catalogFallback() {
-        if (!cachedCatalog && !catalogSignature) syncSnapshot({});
-        startupFlags.catalogueReady = true;
-      }
-      try {
+      window.roomCatalogScripts.then(() => {
+        if (!window.firebase?.database) return;
         if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
         firebase
           .database()
           .ref("beerRating")
           .on(
             "value",
-            (snap) => {
-              syncSnapshot(snap.val());
-              startupFlags.catalogueReady = true;
-            },
-            catalogFallback,
+            (snap) => syncSnapshot(snap.val()),
+            (error) => console.warn("Каталог недоступен", error),
           );
-      } catch {
-        catalogFallback();
-      }
-      setTimeout(() => {
-        if (!startupFlags.catalogueReady) catalogFallback();
-      }, cachedCatalog ? 4000 : 12000);
+      }).catch(error => console.warn("Каталог недоступен", error));
     </script>
   </body>
 </html>
