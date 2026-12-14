@@ -1,4 +1,4 @@
-import '../movie-select.js';
+import '../movie-select.js?v=20261215cards';
 import { bindFilmDrag } from './drag.mjs';
 import { average, createBacklogStore, movePriority, normalize, profilesFrom, project, suggestedGroup } from './model.mjs';
 import { mountNextScreenings } from './next-screenings.mjs';

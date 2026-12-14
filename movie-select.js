@@ -29,7 +29,7 @@
       this.search.setAttribute('aria-label', 'Поиск вариантов');
       this.items = document.createElement('div');
       this.menu.append(this.search, this.items);
-      document.body.append(this.menu);
+      (select.closest('dialog') || document.body).append(this.menu);
       this.wrapper.append(this.trigger);
       this.menu.inert = true;
       select.tabIndex = -1;
@@ -124,6 +124,11 @@
       this.trigger.setAttribute('aria-expanded','false');
       if(focus) this.trigger.focus({preventScroll:true});
     }
+    destroy() {
+      this.observer.disconnect();
+      this.menu.remove();
+      instances.delete(this);
+    }
   }
   document.addEventListener('pointerdown', e => instances.forEach(item => {
     if (!item.wrapper.contains(e.target) && !item.menu.contains(e.target)) item.close();
@@ -134,7 +139,8 @@
   }, true);
   window.addEventListener('resize', () => instances.forEach(item => item.position()));
   window.visualViewport?.addEventListener('resize', () => instances.forEach(item => item.position()));
-  window.MovieSelect = { init() {
-    document.querySelectorAll('.custom-select > select').forEach(select => { if (!select.movieSelect) select.movieSelect = new MovieSelect(select); });
-  }, closeAll() { instances.forEach(item => item.close()); } };
+  window.MovieSelect = { init(root = document) {
+    root.querySelectorAll('.custom-select > select').forEach(select => { if (!select.movieSelect) select.movieSelect = new MovieSelect(select); });
+  }, closeAll() { instances.forEach(item => item.close()); },
+  destroyWithin(root) { instances.forEach(item => { if (root.contains(item.select)) item.destroy(); }); } };
 })();

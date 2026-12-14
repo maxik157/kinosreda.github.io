@@ -39,7 +39,7 @@
                     // Discover the nested imports immediately, even on browsers that
                     // only preload the named module and don't follow its dependencies.
                     for (const file of [
-                        'movie-select.js', 'movie-hub/hub.mjs?v=20261215backlog', 'movie-hub/model.mjs',
+                        'movie-select.js?v=20261215cards', 'movie-hub/hub.mjs?v=20261215cards', 'movie-hub/model.mjs',
                         'movie-hub/legacy-catalog.mjs', 'movie-hub/views.mjs', 'movie-hub/drag.mjs',
                         'movie-hub/next-screenings.mjs', 'movie-hub/kinopoisk.mjs',
                         'movie-hub/trailer.mjs', 'movie-hub/trailer-sources.mjs'
@@ -9743,7 +9743,7 @@
             const listener = snapshot => deliver({ snapshot });
             const stop = () => ref.off('value', listener);
             ref.on('value', listener, error => deliver({ error }));
-            movieHubLoading = import('./movie-hub/hub.mjs?v=20261215backlog').then(({ mountMovieHub }) => {
+            movieHubLoading = import('./movie-hub/hub.mjs?v=20261215cards').then(({ mountMovieHub }) => {
                 movieHub = mountMovieHub(document.getElementById('movieHub'), {
                     db,
                     user: () => currentUser && { id: currentUser.username, name: currentUser.name, avatarUrl: currentUser.avatarUrl },
