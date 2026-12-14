@@ -4,7 +4,7 @@ optimizeLocalLights();
 import {barSite} from './beer-room-site.mjs';
 import {buildOutdoors} from './beer-room-outdoors.mjs';
 import {campLayout,groundHeight,canWalkGround} from './beer-room-landscape.mjs';
-export function createEnvironment({scene,renderer,camera,interior,controls,onChange=()=>{}}){
+export function createEnvironment({scene,renderer,camera,interior,controls,onChange=()=>{},lightMode=false}){
  const editorIndoor={colliders:[],surfaces:[]};let barVisible=localStorage.getItem('kinosreda-bar-visible')!=='hidden',barRoot=null;const hiddenBarRoots=new Map();const barRoots=new Set([...interior.constructionRoots,...interior.tables,...interior.chairs,...interior.stools,...interior.shelfGroups,interior.bar,scene.getObjectByName('Wall sofa'),...scene.children.filter(r=>r.userData.barBuilding)].filter(Boolean));
  let outdoors=null,open=false,progress=0,target=0,press=0,quality=localStorage.getItem('kinosreda-camp-quality')||'medium';
  let nightTarget=localStorage.getItem('kinosreda-camp-time')==='night'?1:0,night=nightTarget,lastVisual='';
@@ -32,7 +32,14 @@ export function createEnvironment({scene,renderer,camera,interior,controls,onCha
  function applyBarVisibility(){if(barRoot)barRoot.visible=barVisible&&!barRoot.userData.worldDeleted;else for(const root of barRoots){if(!barVisible){if(!hiddenBarRoots.has(root))hiddenBarRoots.set(root,root.visible);root.visible=false;}else if(hiddenBarRoots.has(root)){root.visible=hiddenBarRoots.get(root);hiddenBarRoots.delete(root);}}accent.visible=barVisible&&night*progress>.001;for(const l of lights)if(!l.light.isAmbientLight&&!l.light.isHemisphereLight&&!l.light.isDirectionalLight)l.light.visible=barVisible;scene.userData.shadowsDirty=true;outdoors?.lake.invalidateReflection();}
  function bindBarRoot(root){for(const [node,visible]of hiddenBarRoots)node.visible=visible;hiddenBarRoots.clear();barRoot=root;applyBarVisibility();}
  function setBarVisible(value){barVisible=!!value;localStorage.setItem('kinosreda-bar-visible',barVisible?'shown':'hidden');if(!barVisible&&!open)setOpen(true,{broadcast:false});if(!barVisible&&controls.state.seated&&baseSurfaces.includes(controls.state.seated))controls.stand();applyBarVisibility();configureCollisions();api.onBarVisibility?.();}
- function applyQuality(value){quality=['high','medium','low'].includes(value)?value:'medium';localStorage.setItem('kinosreda-camp-quality',quality);renderer.setPixelRatio(Math.min(devicePixelRatio,quality==='high'?1.75:quality==='medium'?1.35:1));if(outdoors){outdoors.lake.applyQuality(quality);outdoors.landscape.sun.castShadow=quality!=='low';}scene.userData.shadowsDirty=true;}
+ function applyQuality(value){
+  quality=lightMode?'low':['high','medium','low'].includes(value)?value:'medium';
+  if(!lightMode)localStorage.setItem('kinosreda-camp-quality',quality);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,quality==='high'?1.75:quality==='medium'?1.35:1));
+  if(outdoors){outdoors.lake.applyQuality(quality);outdoors.landscape.sun.castShadow=quality!=='low';}
+  scene.userData.shadowsDirty=true;
+ }
+ if(lightMode)barVisible=true;
  applyQuality(quality);
  function update(dt){
   press=Math.max(0,press-dt);interior.openSwitch.userData.button.position.y=.035-Math.sin(press/.24*Math.PI)*.03;

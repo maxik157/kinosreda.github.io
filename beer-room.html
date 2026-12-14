@@ -872,6 +872,7 @@
         <div class="room-loader-inner">
           <div class="room-loader-mark"></div>
           <p>Загрузка…</p>
+          <button hidden type="button" class="room-enter" id="roomRetry" style="margin-top:18px">Открыть в лёгком режиме</button>
         </div>
       </div>
     </main>
@@ -905,6 +906,25 @@
       <button type="button" id="saveAvatar" class="avatar-save">Выбрать</button>
     </dialog>
     <script>
+      const lightMode = new URLSearchParams(location.search).has("light");
+      const retry = document.getElementById("roomRetry");
+      retry.onclick = () => {
+        const url = new URL(location.href);
+        url.searchParams.set("light", "1");
+        location.replace(url);
+      };
+      if (lightMode) retry.textContent = "Повторить загрузку";
+      function roomIssue(message) {
+        const overlay = document.getElementById("roomLoader");
+        overlay.classList.remove("is-done");
+        overlay.querySelector("p").textContent = message;
+        retry.hidden = false;
+      }
+      const slowStart = setTimeout(() => roomIssue("Загрузка занимает больше времени, чем обычно"), 15000);
+      document.getElementById("roomCanvas").addEventListener("webglcontextcreationerror", () => {
+        clearTimeout(slowStart);
+        roomIssue("Не удалось запустить WebGL. Проверьте аппаратное ускорение браузера.");
+      });
       // Ordered classic scripts, independent of the 3D module graph.
       window.roomCatalogScripts = Promise.all(["app", "database"].map(name =>
         new Promise(resolve => {
@@ -968,16 +988,16 @@
         prepareFirstPersonBody,
       } from "./beer-room-avatar.mjs";
       import { BeerRoomOnline } from "./beer-room-online.mjs";
-      import { createEnvironment } from "./beer-room-environment.mjs";
+      import { createEnvironment } from "./beer-room-environment.mjs?v=20261215light";
       import { createWorldEditor } from "./beer-room-world-editor.mjs?v=20261113editorfix";
       import { createCampSettings } from "./beer-room-camp-settings.mjs";
       import { createToiletFlow } from "./beer-room-toilet-flow.mjs";
       import { createAvatarPicker } from "./beer-room-avatar-picker.mjs";
-      import { createPlayerSave } from "./beer-room-player-save.mjs";
+      import { createPlayerSave } from "./beer-room-player-save.mjs?v=20261215light";
       import {
         createSceneStartup,
-        trackSceneLoads,
-      } from "./beer-room-startup.mjs?v=20261215frame";
+        trackSceneLoads, createFrameCheck,
+      } from "./beer-room-startup.mjs?v=20261215visible";
       import {createShelfDetail} from "./beer-room-shelf-detail.mjs";
 
       const firebaseConfig = {
@@ -1014,13 +1034,13 @@
       scene.add(camera);
       const renderer = new THREE.WebGLRenderer({
         canvas,
-        antialias: true,
+        antialias: !lightMode,
         alpha: false,
         powerPreference: "high-performance",
       });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+      renderer.setPixelRatio(lightMode ? 1 : Math.min(devicePixelRatio, 1.75));
       renderer.setSize(innerWidth, innerHeight);
-      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.enabled = !lightMode;
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1063,6 +1083,7 @@
       });
       const player = controls.state;
       const environment = createEnvironment({
+        lightMode,
         scene,
         renderer,
         camera,
@@ -1134,7 +1155,9 @@
           const i = pouring.glasses.indexOf(model);
           if (i >= 0) pouring.glasses.splice(i, 1);
         },
-        onWorld: (open) => environment.setOpen(open, { broadcast: false }),
+        onWorld: (open) => {
+          if (!lightMode || !open) environment.setOpen(open, { broadcast: false });
+        },
         getBeerModel: (key) => beerModels.get(String(key)),
         getLocalState: () => {
           if (!playerSave?.restored) return null;
@@ -1212,6 +1235,7 @@
         showToast,
       });
       playerSave = createPlayerSave({
+        fresh: lightMode,
         camera,
         controls,
         environment,
@@ -2277,12 +2301,15 @@
       canvas.addEventListener("webglcontextlost", (e) => {
         e.preventDefault();
         controls.pause();
-        showToast("Восстанавливаем изображение…");
+        roomIssue("Восстанавливаем изображение…");
       });
       canvas.addEventListener("webglcontextrestored", () => {
         environment.outdoors?.lake.invalidateReflection();
         scene.userData.shadowsDirty = true;
-        controls.enable();
+        if (startup.state.revealed) {
+          loader.classList.add("is-done");
+          controls.enable();
+        }
       });
       controls.bindJoystick($("moveJoystick"), $("joystickKnob"));
       $("touchInteract").addEventListener("click", interactAtCenter);
@@ -2298,11 +2325,13 @@
       // Give the shared layout first chance to position the player. Late
       // snapshots still apply, but restore() never teleports an active player.
       const offlineStart = setTimeout(() => playerSave.restore(), 1500);
+      const visibleFrame = createFrameCheck(canvas);
       startup = createSceneStartup({
         app,
         loader,
-        ready: () => playerSave.restored && !renderer.getContext().isContextLost(),
+        ready: () => playerSave.restored && !renderer.getContext().isContextLost() && visibleFrame(),
         onReveal: () => {
+          clearTimeout(slowStart);
           clearTimeout(offlineStart);
           controls.enable();
           playerSave.save();
@@ -2360,6 +2389,16 @@
         const saved = localStorage.getItem("kinosreda-room-catalog");
         if (saved) syncSnapshot(JSON.parse(saved));
       } catch {}
+      // The realtime HTTP endpoint also works when the Firebase socket stalls.
+      let liveCatalog = false;
+      const fallback = setTimeout(async () => {
+        try {
+          const response = await fetch(`${textureProxyBase()}/firebase-rtdb/beerRating.json`);
+          if (!response.ok) return;
+          const data = await response.json();
+          if (!liveCatalog && data && typeof data === "object") syncSnapshot(data);
+        } catch (error) { console.warn("Резервный каталог недоступен", error); }
+      }, 1800);
       window.roomCatalogScripts.then(() => {
         if (!window.firebase?.database) return;
         if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
@@ -2368,7 +2407,11 @@
           .ref("beerRating")
           .on(
             "value",
-            (snap) => syncSnapshot(snap.val()),
+            (snap) => {
+              clearTimeout(fallback);
+              liveCatalog = true;
+              syncSnapshot(snap.val());
+            },
             (error) => console.warn("Каталог недоступен", error),
           );
       }).catch(error => console.warn("Каталог недоступен", error));

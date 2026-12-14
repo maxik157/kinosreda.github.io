@@ -1,6 +1,6 @@
 // Per-person return point. Only the physical player is saved; the editor camera
 // never replaces it. Resolve against the authoritative layout before revealing.
-export function createPlayerSave({camera,controls,environment,interior,getEditor,storage=localStorage}){
+export function createPlayerSave({camera,controls,environment,interior,getEditor,storage=localStorage,fresh=false}){
  let user={};try{user=JSON.parse(storage.getItem('currentUser')||'{}');}catch{}
  const key='kinosreda-room-position-v1:'+String(user.username||user.email||user.name||'guest').toLowerCase();let restored=false,tick=0;
  function read(){try{const p=JSON.parse(storage.getItem(key));if(!p||!['x','y','z','feetY','yaw','pitch'].every(k=>Number.isFinite(p[k]))||Math.abs(p.x)>190||p.z< -160||p.z>220||Math.abs(p.y)>80)return null;return p;}catch{return null;}}
@@ -8,7 +8,7 @@ export function createPlayerSave({camera,controls,environment,interior,getEditor
  const value={x:p.x,y:p.y,z:p.z,feetY:s.feetY,yaw:s.yaw,pitch:s.pitch,open:environment.open,seat,seatYaw:s.seatYaw};if(s.toilet){value.x=s.toilet.exit?.x??p.x;value.z=s.toilet.exit?.z??p.z;value.feetY=environment.world.ground(value.x,value.z);value.y=value.feetY+1.64;value.seat=null;}
  try{storage.setItem(key,JSON.stringify(value));}catch{}
  }
- function restore(){if(restored)return;const p=read(),w=getEditor();if(p)environment.setOpen(p.open,{broadcast:false});const b=environment.world.bounds;
+ function restore(){if(restored)return;const p=fresh?null:read(),w=getEditor();if(p)environment.setOpen(p.open,{broadcast:false});const b=environment.world.bounds;
  let x=p?.x??(b.minX+b.maxX)/2+2,z=p?.z??(b.minZ+b.maxZ)/2+3;
  const seat=p?.seat&&w.registry?.getRecord(p.seat.id)?.ss?.[p.seat.index];if(seat&&!seat.disabled){camera.position.copy(seat.kind==='hammock'?seat.eyePosition:seat.seatPosition);camera.position.y=seat.kind==='hammock'?seat.eyePosition.y:seat.topY+.79;controls.setView(p.yaw,p.pitch);if(controls.sit(seat)){controls.state.seatYaw=seat.yaw??(Number.isFinite(p.seatYaw)?p.seatYaw:p.yaw);controls.setView(p.yaw,p.pitch);restored=true;return;}}
  function support(x,z){let y=environment.world.ground(x,z);if(p)for(const s of interior.surfaces){if(s.disabled||s.kind==='hammock'||!s.bounds||s.topY>p.feetY+.28||s.topY<p.feetY-.35)continue;const q=s.bounds;if(x>q.min.x&&x<q.max.x&&z>q.min.z&&z<q.max.z){const top=s.supportHeightAt?s.supportHeightAt(x,z):s.topY;if(top!=null)y=Math.max(y,top);}}return y;}
