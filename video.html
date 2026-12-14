@@ -1633,7 +1633,7 @@
     }
   </style>
     <link rel="stylesheet" href="kinosreda-shell.css?v=20261105movies">
-    <link rel="stylesheet" href="movie-catalog.css?v=20261209edge">
+    <link rel="stylesheet" href="movie-catalog.css?v=20261215-cinema">
     <style>
       html.video-playback-only, html.video-playback-only body {
         margin: 0;
@@ -4271,23 +4271,7 @@
       showStatus("No Stream", "Не удалось получить ссылки iframe от доступных источников.", false);
     }
 
-    async function fetchDetails(card) {
-      const details = await kinopoiskRequest(`/films/${card.id}`);
-      let staff = [];
-      try {
-        const staffPayload = await kinopoiskRequest("/staff", { filmId: card.id });
-        staff = Array.isArray(staffPayload) ? staffPayload : (Array.isArray(staffPayload?.items) ? staffPayload.items : []);
-      } catch (_) {
-        // Older API deployments may omit the staff route; the film payload is
-        // still rendered with the data it contains.
-      }
-      let seasonItems = [];
-      if (card.mediaType === "tv") {
-        try {
-          const seasonsPayload = await kinopoiskRequest(`/films/${card.id}/seasons`);
-          seasonItems = Array.isArray(seasonsPayload?.items) ? seasonsPayload.items : [];
-        } catch (_) {}
-      }
+    function filmDetails(card, details, staff, seasonItems) {
       const genres = Array.isArray(details?.genres)
         ? details.genres.map((genre) => genre?.genre || genre?.name).filter(Boolean).slice(0, 3)
         : [];
@@ -4312,7 +4296,7 @@
 
       return {
         imdbId,
-        runtime: runtimeMinutes,
+        runtime: runtimeMinutes || card.runtime,
         backdrop: details.coverUrl || card.backdrop,
         poster: details.posterUrl || card.poster,
         tmdbId: "",
@@ -4331,7 +4315,7 @@
         kpRating: Number(details?.ratingKinopoisk || details?.rating || 0) || card.kpRating || null,
         originalTitle: details?.nameOriginal || details?.nameEn || card.originalTitle || card.title,
         tagline: String(details?.slogan || "").trim(),
-        overview: String(details?.description || details?.shortDescription || "").trim()
+        overview: String(details?.description || details?.shortDescription || "").trim() || card.overview
       };
     }
 
@@ -4345,20 +4329,29 @@
       openFullscreenFilm(card, cardEl);
       setHero(card);
 
-      let detailsResolved = false;
-      try {
-        const details = await fetchDetails(card);
+      const payload = { film: {}, staff: [], seasons: [] };
+      async function loadPart(key, path, params) {
+        let data;
+        try {
+          data = await kinopoiskRequest(path, params);
+        } catch (error) {
+          console.warn(`Film ${key} request failed:`, error);
+          return;
+        }
         if (selection !== detailSelection || !fullscreenFilmEl.classList.contains("is-open")) return;
+        if (key === 'film') payload.film = data || {};
+        else payload[key] = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
+        const details = filmDetails(card, payload.film, payload.staff, payload.seasons);
         const enrichedCard = { ...card, ...details, details, genres: card.genres?.length ? card.genres : String(details.genreLabel || "").split(" • ").filter(Boolean), countries: card.countries?.length ? card.countries : String(details.countryLabel || "").split(", ").filter(Boolean), seasons: details.seasons || card.seasons };
         state.selectedCard = enrichedCard;
         setHero(enrichedCard);
         renderFullscreenFilm(enrichedCard);
-        detailsResolved = true;
-      } catch (error) {
-        console.warn("Details request failed:", error);
       }
-
-      if (!detailsResolved && selection === detailSelection) renderFullscreenFilm(card);
+      await Promise.all([
+        loadPart('film', `/films/${card.id}`),
+        loadPart('staff', '/staff', { filmId: card.id }),
+        ...(card.mediaType === 'tv' ? [loadPart('seasons', `/films/${card.id}/seasons`)] : [])
+      ]);
     }
 
     async function search(query) {
