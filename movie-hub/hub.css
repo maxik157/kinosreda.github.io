@@ -747,14 +747,18 @@ body.layout-sidebar #backlogSection .movie-hero h2 { display: block; }
 .movie-person-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .movie-person-comment { display: block; color: var(--movie-muted); white-space: pre-wrap; }
 .movie-person-score { flex: 0 0 auto; color: var(--movie-gold); font-size: 12px; }
-.movie-skeleton { width: 100%; display: grid; gap: 12px; align-items: end; }
-.movie-skeleton span { display: block; border-radius: 10px; background: #ffffff11; animation: movie-pulse 1.2s ease-in-out infinite alternate; }
-.movie-skeleton--hero { min-height: min(330px, 45svh); align-content: end; padding: 45px; border-radius: 20px; background: #24231f; }
-.movie-skeleton--hero span:nth-child(1) { width: 22%; height: 16px; }
-.movie-skeleton--hero span:nth-child(2) { width: 56%; height: 68px; }
-.movie-skeleton--hero span:nth-child(3) { width: 35%; height: 33px; }
-.movie-skeleton--gallery { grid-column: 1 / -1; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.movie-skeleton--gallery span { aspect-ratio: 2/3; }
+.movie-skeleton { pointer-events: none; }
+.movie-skeleton .movie-poster, .movie-skeleton .movie-tile-info span {
+    display: block;
+    background: linear-gradient(120deg, #ffffff15, #ffffff09);
+    animation: movie-pulse 1.3s ease-in-out infinite alternate;
+}
+.movie-skeleton .movie-tile-info { display: grid; gap: 9px; align-self: center; }
+.movie-skeleton .movie-tile-info span { width: 76%; height: 16px; border-radius: 6px; }
+.movie-skeleton .movie-tile-info span:nth-child(2) { width: 52%; height: 11px; }
+.movie-skeleton .movie-tile-info span:last-child { width: min(112px, 85%); height: 36px; border-radius: 10px; }
+.movie-hero.movie-skeleton .movie-tile-info { width: min(100%, 520px); gap: 14px; padding: 0; }
+.movie-hero.movie-skeleton .movie-tile-info span:first-child { height: clamp(22px, 3vw, 42px); }
 @keyframes movie-pulse { to { opacity: .46; } }
 @keyframes movie-rise { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 @media (hover: hover) {
@@ -833,8 +837,6 @@ body.layout-sidebar #backlogSection .movie-hero h2 { display: block; }
     .movie-tile-info > [data-action="play"] { min-height: 41px; }
     .movie-dialog--film .movie-detail-top { grid-template-columns: clamp(68px, 24vw, 108px) minmax(0, 1fr); gap: 14px; }
     .movie-score-picker > div { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .movie-skeleton--gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .movie-skeleton--gallery span:nth-child(n+4) { display: none; }
 }
 @media (max-width: 389px) {
     .movie-hero-topline .movie-kicker { font-size: 9px; }

@@ -8,7 +8,7 @@ const collator = new Intl.Collator('ru', { sensitivity: 'base', numeric: true })
 const byTitle = (a, b) => collator.compare(a.info.title, b.info.title);
 const viewPreference = 'kinosreda.backlog.view';
 
-export function mountMovieHub(root, { db, user, events, subscribe, store, videoUrl, tab: initialTab }) {
+export function mountMovieHub(root, { db, user, events, subscribe, store, videoUrl, placeholders, tab: initialTab }) {
     const get = selector => root.querySelector(selector);
     const next = get('#movieNext');
     const library = get('#movieLibrary');
@@ -41,6 +41,10 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
     let errorText = '';
     let live = true;
     const rendered = new WeakMap();
+    if (library.getAttribute('aria-busy') === 'true') {
+        rendered.set(library, placeholders.library);
+        rendered.set(next, placeholders.next);
+    }
     const writers = Object.fromEntries(Object.entries(store || createBacklogStore(db.ref('backlog'))).map(([key, write]) => [key, (...args) =>
         live ? write(...args) : Promise.reject(new Error('offline'))
     ]));
@@ -70,10 +74,6 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
         clearTimeout(noticeTimer);
         alert.textContent = message;
         noticeTimer = setTimeout(() => { alert.textContent = ''; }, 4600);
-    }
-
-    function skeleton(count, style) {
-        return `<div class="movie-skeleton movie-skeleton--${style}" aria-busy="true" aria-label="Загрузка">${'<span></span>'.repeat(count)}</div>`;
     }
 
     function options(select, items, all) {
@@ -266,11 +266,14 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
             return;
         }
         needsRender = false;
+        const busy = String(!raw && !errorText);
+        library.setAttribute('aria-busy', busy);
+        history.setAttribute('aria-busy', busy);
         if (!raw) {
             const error = errorText ? `<div class="movie-empty" role="alert"><p>${escape(errorText)}</p>${button('Повторить', 'refresh', 'retry')}</div>` : '';
-            update(next, error || skeleton(3, 'hero'));
-            update(history, error || skeleton(3, 'gallery'));
-            update(library, errorText ? '' : skeleton(6, 'gallery'));
+            update(next, error || placeholders.next);
+            update(history, error || placeholders.history);
+            update(library, errorText ? '' : placeholders.library);
             return;
         }
         nextScreenings ||= mountNextScreenings(next, reduced);
@@ -292,11 +295,6 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
         if (catalog.hasAttribute('src')) sendCatalogState();
     }
 
-    const stopBacklog = subscribe(apply, () => {
-        errorText = 'Не удалось загрузить коллекцию.';
-        if (raw) notice(errorText);
-        else render();
-    });
     const stopUsers = db.ref('users');
     stopUsers.on('value', snapshot => {
         profiles = profilesFrom(snapshot.val());
@@ -536,12 +534,26 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
         }
     });
     setTab(initialTab || 'library');
+    const stopBacklog = subscribe(apply, () => {
+        errorText = 'Не удалось загрузить коллекцию.';
+        if (raw) notice(errorText);
+        else render();
+    });
     return {
         show(selected = tab) {
             if (selected !== tab) setTab(selected);
             else if (needsRender) render();
         },
-        eventsChanged: render,
+        eventsChanged() {
+            if (!raw || needsRender) return;
+            if (root.closest('[hidden]')) {
+                needsRender = true;
+                return;
+            }
+            nextScreenings?.render(state, group());
+            renderHistory();
+            dialogs?.updated();
+        },
         dispose() {
             stopBacklog?.();
             stopUsers.off();

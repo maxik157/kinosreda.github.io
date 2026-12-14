@@ -34,6 +34,22 @@
         (function () {
             try {
                 const params = new URLSearchParams(window.location.search);
+                const page = params.get('page') || localStorage.getItem('indexActivePage');
+                if (page === 'backlog' || page === 'svc_video') {
+                    // Discover the nested imports immediately, even on browsers that
+                    // only preload the named module and don't follow its dependencies.
+                    for (const file of [
+                        'movie-select.js', 'movie-hub/hub.mjs?v=20261215backlog', 'movie-hub/model.mjs',
+                        'movie-hub/legacy-catalog.mjs', 'movie-hub/views.mjs', 'movie-hub/drag.mjs',
+                        'movie-hub/next-screenings.mjs', 'movie-hub/kinopoisk.mjs',
+                        'movie-hub/trailer.mjs', 'movie-hub/trailer-sources.mjs'
+                    ]) {
+                        const link = document.createElement('link');
+                        link.rel = 'modulepreload';
+                        link.href = file;
+                        document.head.append(link);
+                    }
+                }
                 if (params.get('page') === 'svc_call' || params.has('call')) {
                     document.documentElement.classList.add('boot-call-page');
                 }
@@ -204,13 +220,13 @@
         }
 </style>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='20' y='30' width='45' height='55' rx='5' fill='none' stroke='%23b45309' stroke-width='4'/%3E%3Crect x='22' y='45' width='41' height='38' rx='3' fill='%23f59e0b'/%3E%3Cellipse cx='42' cy='35' rx='24' ry='8' fill='%23fff'/%3E%3Ccircle cx='30' cy='33' r='5' fill='%23fff'/%3E%3Ccircle cx='45' cy='31' r='4' fill='%23fff'/%3E%3Ccircle cx='55' cy='34' r='4' fill='%23fff'/%3E%3Cpath d='M65 38 Q85 38 85 55 Q85 72 65 72' fill='none' stroke='%23b45309' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
-    <script src="/tailwind.browser.js"></script>
+    <script defer src="/tailwind.browser.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="comfortaa.css" rel="stylesheet">
-    <script src="/vendor/firebase-9.22.0/firebase-app-compat.js"></script>
-    <script src="/vendor/firebase-9.22.0/firebase-database-compat.js"></script>
-    <script src="./firebase-rtdb-rf-bypass.js?v=20261010perf"></script>
+    <script defer src="/vendor/firebase-9.22.0/firebase-app-compat.js"></script>
+    <script defer src="/vendor/firebase-9.22.0/firebase-database-compat.js"></script>
+    <script defer src="./firebase-rtdb-rf-bypass.js?v=20261010perf"></script>
     <!-- Logo font: load selected font from Google Fonts (per-user) -->
     <script>
         // Logo font gate: avoid logo flash + load selected Google Font
@@ -3276,7 +3292,7 @@
     </style>
     <link rel="stylesheet" href="kinosreda-shell.css?v=20261010perf">
     <script src="kinosreda-shell.js?v=20261113barnav" defer></script>
-    <link rel="stylesheet" href="movie-hub/hub.css">
+    <link rel="stylesheet" href="movie-hub/hub.css?v=20261215backlog">
 </head>
 <body class="bg-dark min-h-screen text-white layout-sidebar ks-ui ks-page-index ks-shell-owner">
     <div class="particles" id="particles"></div>
@@ -4130,7 +4146,7 @@
         </div>
 
         <div id="beerShelfOverlay" class="hidden fixed inset-0 z-[13050] bg-black" aria-hidden="true">
-            <iframe id="beerShelfFrame" src="beer-shelf.html" title="Интерактивная пивная полка" allow="camera" class="block h-full w-full border-0"></iframe>
+            <iframe id="beerShelfFrame" data-src="beer-shelf.html" title="Интерактивная пивная полка" allow="camera" class="block h-full w-full border-0"></iframe>
         </div>
 
         <!-- Service Pages -->
@@ -4557,10 +4573,6 @@
 
     <link rel="stylesheet" href="beer-scanner.css">
     <link rel="stylesheet" href="beer-form.css">
-    <script src="beer-scanner.js"></script>
-    <script src="beer-facts.js"></script>
-    <script src="beer-style-detect.js"></script>
-    <script src="beer-data-autofill.js"></script>
     <script>
         // Create particles
         function createParticles() {
@@ -6967,7 +6979,10 @@
             updateSidebarMiniPlayerVisibility(resolved);
             syncMusicFullscreenTransitionMode(resolved);
             if (resolved === 'beer' || (resolved === 'calendar' && selectedDate && isKinoSredaDate(selectedDate))) subscribeBeerRating();
-            if (resolved === 'beer') renderBeerRating();
+            if (resolved === 'beer') {
+                loadBeerTools().catch(error => console.error('Beer tools failed to load', error));
+                renderBeerRating();
+            }
             if (resolved !== 'svc_music') {
                 setTimeout(() => requestMusicStateSnapshot(), 0);
             }
@@ -8512,7 +8527,7 @@
                         updateBeerBringButton();
                     }
                     openBeerModalFromShelfUrl();
-                    BeerScanner.refresh();
+                    window.BeerScanner?.refresh();
                 }, () => {
                     beerRatingReady = undefined;
                     resolve(false);
@@ -9696,25 +9711,60 @@
             }
         }
 
+        function movieSkeleton(kind, count) {
+            const hero = kind === 'movie-hero';
+            return `<div class="${kind} movie-skeleton" aria-hidden="true">
+                <span class="${hero ? 'movie-hero-poster' : ''}"><span class="movie-poster"></span></span>
+                <div class="movie-tile-info"><span></span><span></span><span></span></div>
+            </div>`.repeat(count);
+        }
+
         function startMovieHub(movieTab = new URLSearchParams(location.search).get('movieTab') || 'library') {
             if (movieHub) return movieHub.show(movieTab);
             if (!db || movieHubLoading) return;
-            movieHubLoading = import('./movie-hub/hub.mjs').then(({ mountMovieHub }) => {
-                const ref = db.ref('backlog');
+            const placeholders = {
+                next: movieSkeleton('movie-hero', 1),
+                library: movieSkeleton('movie-tile', 8),
+                history: movieSkeleton('movie-history-row', 4)
+            };
+            const library = document.getElementById('movieLibrary');
+            const next = document.getElementById('movieNext');
+            if (movieTab === 'library') {
+                library.dataset.view = localStorage.getItem('kinosreda.backlog.view') === 'list' ? 'list' : 'grid';
+                library.setAttribute('aria-busy', 'true');
+                library.innerHTML = placeholders.library;
+                next.innerHTML = placeholders.next;
+            }
+            // Subscribe before the calendar and chat. Keep only the latest snapshot
+            // if Firebase answers before the view module has finished loading.
+            const ref = db.ref('backlog');
+            let pending;
+            let deliver = result => { pending = result; };
+            const listener = snapshot => deliver({ snapshot });
+            const stop = () => ref.off('value', listener);
+            ref.on('value', listener, error => deliver({ error }));
+            movieHubLoading = import('./movie-hub/hub.mjs?v=20261215backlog').then(({ mountMovieHub }) => {
                 movieHub = mountMovieHub(document.getElementById('movieHub'), {
                     db,
                     user: () => currentUser && { id: currentUser.username, name: currentUser.name, avatarUrl: currentUser.avatarUrl },
                     events: () => data.events,
                     videoUrl: buildVideoServiceSrc,
-                    tab: movieTab,
+                    tab: movieTab, placeholders,
                     subscribe(update, error) {
-                        const listener = snapshot => update(snapshot.val());
-                        ref.on('value', listener, error);
-                        return () => ref.off('value', listener);
+                        deliver = result => result.error ? error(result.error) : update(result.snapshot.val());
+                        if (pending) {
+                            deliver(pending);
+                            pending = null;
+                        }
+                        return stop;
                     }
                 });
                 document.getElementById('movieHubAlert').textContent = '';
             }).catch(error => {
+                stop();
+                library.removeAttribute('aria-busy');
+                library.replaceChildren();
+                next.replaceChildren();
                 console.error('Movie backlog failed to initialize', error);
                 document.getElementById('movieHubAlert').textContent = 'Не удалось открыть раздел. Попробуйте открыть его снова.';
             }).finally(() => { movieHubLoading = null; });
@@ -9981,8 +10031,16 @@
                 }
             });
         }
-        if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindBeerScanner);
-        else bindBeerScanner();
+        let beerToolsReady;
+        function loadBeerTools() {
+            return beerToolsReady ||= Promise.all([
+                import('./beer-scanner.js'), import('./beer-facts.js'),
+                import('./beer-style-detect.js'), import('./beer-data-autofill.js')
+            ]).then(bindBeerScanner).catch(error => {
+                beerToolsReady = null;
+                throw error;
+            });
+        }
         function openBeerRatingDefault(){openSidebarPage('beer');}
 
         function openBeerShelfOverlay() {
@@ -9993,6 +10051,8 @@
             const overlay = document.getElementById('beerShelfOverlay');
             if (!overlay) return;
             if (overlay.parentElement!==document.body) document.body.append(overlay);
+            const frame = document.getElementById('beerShelfFrame');
+            if (!frame.hasAttribute('src')) frame.src = frame.dataset.src;
             overlay.style.zIndex = '2147483647';
             overlay.classList.remove('hidden');
             overlay.setAttribute('aria-hidden', 'false');
@@ -10693,7 +10753,13 @@
             });
         }
 
-        function openAddBeerModal(prefill = {}) {
+        async function openAddBeerModal(prefill = {}) {
+            try {
+                await loadBeerTools();
+            } catch {
+                alert('Не удалось загрузить форму. Попробуйте ещё раз.');
+                return;
+            }
             const modal = document.getElementById('addBeerModal');
             if (!modal) return;
             subscribeBeerRating();
