@@ -615,7 +615,7 @@ body.layout-sidebar #backlogSection .movie-hero h2 { display: block; }
 .movie-detail-author > span:last-child { display: grid; gap: 2px; font-size: 12px; line-height: 1.15; overflow-wrap: anywhere; }
 .movie-detail-author small { display: block; color: var(--movie-muted); }
 .movie-detail-description { white-space: pre-wrap; overflow-wrap: anywhere; margin: 13px 0; }
-.movie-dialog--film { width: min(860px, calc(100% - 32px)); }
+.movie-dialog--film { width: min(860px, calc(100% - 32px)); transition-duration: .09s; }
 .movie-dialog--film .movie-detail-top {
     grid-template-columns: minmax(120px, 31%) minmax(0, 1fr);
     gap: clamp(18px, 4vw, 36px);

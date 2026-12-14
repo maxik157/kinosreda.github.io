@@ -55,7 +55,7 @@ export function createDialogs(root, app) {
         }
     });
 
-    function open(title, content, wide = false) {
+    function open(title, content, variant = '') {
         if (!dialog.open) {
             const old = document.activeElement;
             const data = { ...old?.dataset };
@@ -65,8 +65,9 @@ export function createDialogs(root, app) {
         const version = ++revision;
         busy = false;
         clearContent();
-        dialog.classList.remove('movie-dialog--randomizer', 'movie-dialog--playback', 'movie-dialog--film');
-        dialog.classList.toggle('movie-dialog--calendar', wide);
+        dialog.classList.remove('movie-dialog--randomizer', 'movie-dialog--playback');
+        dialog.classList.toggle('movie-dialog--calendar', variant === 'calendar');
+        dialog.classList.toggle('movie-dialog--film', variant === 'film');
         dialog.innerHTML = `<div class="movie-dialog-card">
             <div class="movie-dialog-head"><h2 id="movieDialogTitle" tabindex="-1">${escape(title)}</h2>
                 <button class="movie-hub-icon-button" type="button" data-close aria-label="Закрыть">${icon('close')}</button></div>
@@ -326,8 +327,7 @@ export function createDialogs(root, app) {
             ${inBacklog ? button('Удалить из бэклога', 'trash', 'remove') : ''}
             ${button('Редактировать', 'edit', 'edit')}
             ${!info.externalId ? button('Найти в Кинопоиске', 'search', 'lookup') : info.catalogStatus === 'partial' ? button('Дозагрузить сведения', 'refresh', 'refresh') : ''}
-        </div></details>`);
-        dialog.classList.add('movie-dialog--film');
+        </div></details>`, 'film');
         const credits = dialog.querySelector('.movie-film-credits');
         credits.addEventListener('wheel', event => {
             const rail = event.target.closest('.movie-credit-rail');
@@ -491,7 +491,7 @@ export function createDialogs(root, app) {
 
 
     function calendar() {
-        open('Расписание фильмов', '<div data-calendar-root></div>', true);
+        open('Расписание фильмов', '<div data-calendar-root></div>', 'calendar');
         liveContent = mountCalendar(dialog.querySelector('[data-calendar-root]'), app, { status, watch });
     }
 

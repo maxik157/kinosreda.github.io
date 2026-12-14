@@ -350,7 +350,7 @@ export function mountMovieHub(root, { db, user, events, subscribe, store, videoU
 
     async function getDialogs() {
         if (!dialogs) {
-            const { createDialogs } = await import('./dialogs.mjs');
+            const { createDialogs } = await import('./dialogs.mjs?v=20261215details');
             dialogs ||= createDialogs(root, {
                 state: () => state, user, group, screeningGroup, profiles: () => profiles, notice,
                 store: writers, watchedMovies, videoUrl
